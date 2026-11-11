@@ -15,7 +15,11 @@ RENDERER_DYLIB_IDS = ('renderer-highbit', 'renderer-pp-hdr')
 
 # Every table carries one record per host build and API; verification only
 # demands the records of the host being packaged.
-HOST_MANIFESTS = ('nplayer-3.13.0.json', 'nplayer-plus-3.13.0.json')
+HOST_MANIFESTS = (
+    'nplayer-3.13.0.json',
+    'nplayer-plus-3.13.0.json',
+    'nplayer-3.14.0.json',
+)
 
 
 def records(manifest: Manifest, dylib_id: str) -> list[bytes]:

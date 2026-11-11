@@ -4,11 +4,11 @@ from pathlib import Path
 import pytest
 from npabridge import macho, verify
 from npabridge.manifest import load_manifest
+from npabridge.renderer_bindings import HOST_MANIFESTS
 from support import SOURCE_IPA
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFESTS = [load_manifest(ROOT / 'manifests' / name) for name in (
-    'nplayer-3.13.0.json', 'nplayer-plus-3.13.0.json')]
+MANIFESTS = [load_manifest(ROOT / 'manifests' / name) for name in HOST_MANIFESTS]
 
 
 def test_original_renderer_forwarding(tmp_path):

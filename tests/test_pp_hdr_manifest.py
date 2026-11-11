@@ -4,14 +4,13 @@ from pathlib import Path
 import pytest
 from npabridge import macho, verify
 from npabridge.manifest import load_manifest
-from npabridge.renderer_bindings import RENDERER_DYLIB_IDS
+from npabridge.renderer_bindings import HOST_MANIFESTS, RENDERER_DYLIB_IDS
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFESTS = [load_manifest(ROOT / 'manifests' / name) for name in (
-    'nplayer-3.13.0.json', 'nplayer-plus-3.13.0.json')]
+MANIFESTS = [load_manifest(ROOT / 'manifests' / name) for name in HOST_MANIFESTS]
 
-# The five patches are the frozen sites for the standard build; Plus carries
-# the mapped equivalents.
+# The five patches are the frozen sites for the standard build; Plus and 3.14.0
+# carry the mapped equivalents.
 STANDARD_SITES = {
     0x1009A7098: (0x52800A02, 0x52800E62),
     0x1009A77AC: (0x52800A02, 0x52800E62),
@@ -25,6 +24,13 @@ PLUS_SITES = {
     0x1002B5F78: (0x52860EC2, 0x52864602),
     0x1002B5F7C: (0x72A68642, 0x72AF0682),
     0x100320278: (0x39452000, 0x52800020),
+}
+V314_SITES = {
+    0x1009B4AF8: (0x52800A02, 0x52800E62),
+    0x1009B5200: (0x52800A02, 0x52800E62),
+    0x100B226F8: (0x52860EC2, 0x52864602),
+    0x100B226FC: (0x72A68642, 0x72AF0682),
+    0x100B8E5E8: (0x39452000, 0x52800020),
 }
 
 
@@ -42,7 +48,7 @@ def test_hdr_is_a_renderer_dylib():
 
 @pytest.mark.parametrize(
     'manifest,expected',
-    list(zip(MANIFESTS, (STANDARD_SITES, PLUS_SITES))),
+    list(zip(MANIFESTS, (STANDARD_SITES, PLUS_SITES, V314_SITES))),
 )
 def test_hdr_patches(manifest, expected):
     sites = {site.site: (site.expected, site.replacement)

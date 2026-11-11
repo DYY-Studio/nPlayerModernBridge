@@ -86,7 +86,12 @@ def extract_clean_main(input_path: Path, destination: Path) -> Path:
 def _binding_targets(binary: Any, binding_class: str) -> tuple[tuple[str, str, int], ...]:
     seen = set()
     for item in binary.bindings:
-        if str(item.binding_class).rsplit(".", 1)[-1] != binding_class:
+        kind = (
+            str(item.binding_class).rsplit(".", 1)[-1]
+            if hasattr(item, "binding_class")
+            else "STANDARD"
+        )
+        if kind != binding_class:
             continue
         library = str(item.library.name) if item.has_library else ""
         seen.add((str(item.symbol), library, int(item.address)))

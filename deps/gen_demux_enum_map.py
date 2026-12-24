@@ -15,12 +15,14 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LEGACY_INCLUDE = ROOT / "build/deps/ffmpeg-core/include"
 MODERN_INCLUDE = ROOT / "build/deps/ffmpeg-modern/include"
 OUTPUT = ROOT / "bridge/ffmpeg-demux-enum-map.h"
+SYNTHETIC_CODEC_ID_TAG = 0x40000000
 
 
 def enum_body(text: str, enum: str) -> str:
@@ -70,26 +72,72 @@ def probe(names: list[str], include: Path) -> dict[str, int]:
     return {name: int(value) for name, value in (line.split() for line in out.splitlines())}
 
 
-def build_table(legacy: dict[str, int], modern: dict[str, int], missing: int) -> list[tuple[int, int]]:
-    """Map every modern value to its 4.4.x value, by enum name.
+def build_table(
+    legacy: dict[str, int],
+    modern: dict[str, int],
+    missing_value: Callable[[int], int],
+) -> list[tuple[int, int]]:
+    """Map every modern value to its 4.4.x value (or fallback), by enum name.
 
-    A value that the 4.4.x enum does not name maps to the neutral codec/format.
-    When several modern names share a value (aliases), a name that exists in
-    4.4.x wins over one that does not, so a real mapping is never shadowed.
+    When several modern names share a value (aliases), every name present in
+    4.4.x is collected first so a real mapping is never shadowed by an alias
+    that only exists in modern FFmpeg.
     """
 
     table: dict[int, int] = {}
+    matched_modern: set[int] = set()
     for name, modern_value in modern.items():
         legacy_value = legacy.get(name)
         if legacy_value is None:
-            table.setdefault(modern_value, missing)
-        elif legacy_value != modern_value:
+            continue
+        matched_modern.add(modern_value)
+        if legacy_value != modern_value:
+            if modern_value in table and table[modern_value] != legacy_value:
+                raise ValueError(
+                    f"Conflicting legacy values for modern {modern_value}: "
+                    f"{table[modern_value]} vs {legacy_value} ({name})"
+                )
             table[modern_value] = legacy_value
+    for modern_value in sorted(set(modern.values())):
+        if modern_value != 0 and modern_value not in matched_modern:
+            table[modern_value] = missing_value(modern_value)
     return sorted(table.items())
 
 
-def table(name: str, entries: list[tuple[int, int]]) -> str:
-    rows = "\n".join(f"    {{ {modern}, {legacy} }}," for modern, legacy in entries)
+def validate_codec_id_map(
+    modern_values: set[int],
+    entries: list[tuple[int, int]],
+) -> None:
+    """Assert AVCodecID modern -> legacy mapping is injective and positive."""
+
+    mapping = dict(entries)
+    seen_legacy: dict[int, int] = {}
+    for modern_value in sorted(modern_values):
+        assert modern_value == 0 or (modern_value & SYNTHETIC_CODEC_ID_TAG) == 0, (
+            f"Modern AVCodecID {modern_value} collides with SYNTHETIC_CODEC_ID_TAG"
+        )
+        legacy_value = mapping.get(modern_value, modern_value)
+        if modern_value == 0:
+            assert legacy_value == 0, f"AV_CODEC_ID_NONE must map to 0, got {legacy_value}"
+        else:
+            assert 0 < legacy_value <= 0x7FFFFFFF, (
+                f"Non-zero modern AVCodecID {modern_value} mapped to invalid legacy {legacy_value}"
+            )
+        if legacy_value in seen_legacy:
+            raise AssertionError(
+                f"AVCodecID collision: modern {seen_legacy[legacy_value]} and "
+                f"{modern_value} both map to legacy {legacy_value}"
+            )
+        seen_legacy[legacy_value] = modern_value
+
+
+def table(name: str, entries: list[tuple[int, int]], *, synthetic_tag: bool = False) -> str:
+    def fmt(legacy: int) -> str:
+        if synthetic_tag and legacy >= 0 and (legacy & SYNTHETIC_CODEC_ID_TAG):
+            return f"NPA_SYNTHETIC_CODEC_ID_TAG | {legacy & ~SYNTHETIC_CODEC_ID_TAG}"
+        return str(legacy)
+
+    rows = "\n".join(f"    {{ {modern}, {fmt(legacy)} }}," for modern, legacy in entries)
     return f"static const npa_enum_map_entry {name}[] = {{\n{rows}\n}};\n"
 
 
@@ -104,10 +152,23 @@ def main() -> int:
     legacy_pix_names = [name for name in legacy_pix_names if name != "AV_PIX_FMT_NE"]
     modern_pix_names = [name for name in modern_pix_names if name != "AV_PIX_FMT_NE"]
 
-    codec = table("npa_codec_id_map", build_table(
-        probe(legacy_codec_names, LEGACY_INCLUDE), probe(modern_codec_names, MODERN_INCLUDE), 0))
-    pix = table("npa_pix_fmt_map", build_table(
-        probe(legacy_pix_names, LEGACY_INCLUDE), probe(modern_pix_names, MODERN_INCLUDE), -1))
+    modern_codecs = probe(modern_codec_names, MODERN_INCLUDE)
+    codec_entries = build_table(
+        probe(legacy_codec_names, LEGACY_INCLUDE),
+        modern_codecs,
+        lambda modern_value: SYNTHETIC_CODEC_ID_TAG | modern_value,
+    )
+    validate_codec_id_map(set(modern_codecs.values()), codec_entries)
+
+    codec = table("npa_codec_id_map", codec_entries, synthetic_tag=True)
+    pix = table(
+        "npa_pix_fmt_map",
+        build_table(
+            probe(legacy_pix_names, LEGACY_INCLUDE),
+            probe(modern_pix_names, MODERN_INCLUDE),
+            lambda _modern_value: -1,
+        ),
+    )
 
     OUTPUT.write_text(
         "\n".join(
@@ -117,13 +178,18 @@ def main() -> int:
                 " *",
                 " * libavcodec/libavutil renumber AVCodecID and AVPixelFormat across major",
                 " * versions. The demux shim copies those fields into the app's 4.4.x shaped",
-                " * shadow, so each value is translated back here. A value with no 4.4.x",
-                " * equivalent maps to the neutral codec/format so the app never matches a",
-                " * different codec or pixel format by accident.",
+                " * shadow, so each value is translated back here.",
+                " *",
+                " * AVPixelFormat values with no 4.4.x equivalent map to -1 (AV_PIX_FMT_NONE).",
+                " * Non-zero AVCodecID values with no 4.4.x equivalent map to a reversible",
+                " * positive synthetic value (NPA_SYNTHETIC_CODEC_ID_TAG | modern) so the",
+                " * host retains the track and the modern codec bridge recovers the real id.",
                 " */",
                 "",
                 "#ifndef NPA_FFMPEG_DEMUX_ENUM_MAP_H",
                 "#define NPA_FFMPEG_DEMUX_ENUM_MAP_H",
+                "",
+                f"#define NPA_SYNTHETIC_CODEC_ID_TAG 0x{SYNTHETIC_CODEC_ID_TAG:08x}",
                 "",
                 "typedef struct npa_enum_map_entry {",
                 "    int modern;",
@@ -144,9 +210,34 @@ def main() -> int:
                 "",
                 "static inline int npa_codec_id_to_legacy(int codec_id)",
                 "{",
-                "    return npa_enum_lookup(npa_codec_id_map,",
-                "                           sizeof(npa_codec_id_map) / sizeof(npa_codec_id_map[0]),",
-                "                           codec_id);",
+                "    int mapped;",
+                "",
+                "    if (codec_id <= 0)",
+                "        return codec_id;",
+                "    mapped = npa_enum_lookup(npa_codec_id_map,",
+                "                             sizeof(npa_codec_id_map) / sizeof(npa_codec_id_map[0]),",
+                "                             codec_id);",
+                "    if (mapped == codec_id && ((unsigned)codec_id & NPA_SYNTHETIC_CODEC_ID_TAG))",
+                "        return 0;",
+                "    return mapped;",
+                "}",
+                "",
+                "static inline int npa_codec_id_to_modern(int legacy_codec_id)",
+                "{",
+                "    unsigned i;",
+                "    int occupied = 0;",
+                "",
+                "    if (legacy_codec_id <= 0)",
+                "        return legacy_codec_id;",
+                "    for (i = 0; i < sizeof(npa_codec_id_map) / sizeof(npa_codec_id_map[0]); i++) {",
+                "        if (npa_codec_id_map[i].legacy == legacy_codec_id)",
+                "            return npa_codec_id_map[i].modern;",
+                "        if (npa_codec_id_map[i].modern == legacy_codec_id)",
+                "            occupied = 1;",
+                "    }",
+                "    if (occupied || ((unsigned)legacy_codec_id & NPA_SYNTHETIC_CODEC_ID_TAG))",
+                "        return 0;",
+                "    return legacy_codec_id;",
                 "}",
                 "",
                 "static inline int npa_pix_fmt_to_legacy(int pix_fmt)",

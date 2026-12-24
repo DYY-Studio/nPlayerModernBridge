@@ -69,19 +69,11 @@
 #define NPA_LD(ptr, off, type) (*(type *)((char *)(ptr) + (off)))
 #define NPA_ST(ptr, off, type, value) (*(type *)((char *)(ptr) + (off)) = (value))
 
-/* The generated map in ffmpeg-demux-enum-map.h goes modern -> legacy, which is
- * the direction every shadow needs. These entries also have to go the other
- * way, because the app hands this shim its own 4.4.x codec id. */
+/* The generated map in ffmpeg-demux-enum-map.h handles both directions,
+ * including reversible synthetic ids for post-4.4 codecs. */
 static int npa_subdec_modern_codec_id(int legacy)
 {
-    unsigned i;
-
-    if (legacy < 0)
-        return legacy;
-    for (i = 0; i < sizeof(npa_codec_id_map) / sizeof(npa_codec_id_map[0]); i++)
-        if (npa_codec_id_map[i].legacy == legacy)
-            return npa_codec_id_map[i].modern;
-    return legacy;
+    return npa_codec_id_to_modern(legacy);
 }
 
 /* A codec context this shim owns: the modern object plus the shadow the app

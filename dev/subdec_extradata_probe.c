@@ -153,8 +153,170 @@ static int probe_empty_subtitle(int mode)
     return result;
 }
 
+static int probe_codec_id_mapping(int mode)
+{
+    if (mode == 14) {
+        AVCodecContext *ctx = npa_codec_avcodec_alloc_context3(NULL);
+        AVCodecParameters *par = npa_codec_avcodec_parameters_alloc();
+        unsigned char legacy_par[NPA_LEGACY_PARAMS_SIZE] = {0};
+        npa_ctx_shadow *ctx_entry = npa_ctx_find(ctx);
+        npa_params_shadow *par_entry = npa_params_find(par);
+
+        if (!ctx || !par || !ctx_entry || !par_entry)
+            abort();
+        if (npa_codec_id_to_legacy(AV_CODEC_ID_NONE) != AV_CODEC_ID_NONE ||
+            npa_codec_id_to_modern(AV_CODEC_ID_NONE) != AV_CODEC_ID_NONE) {
+            fprintf(stderr, "AV_CODEC_ID_NONE mapping was polluted\n");
+            goto fail14;
+        }
+        if (npa_codec_avcodec_find_decoder(AV_CODEC_ID_NONE) != NULL ||
+            npa_subdec_avcodec_find_decoder(AV_CODEC_ID_NONE) != NULL) {
+            fprintf(stderr, "find_decoder(AV_CODEC_ID_NONE) returned a decoder\n");
+            goto fail14;
+        }
+        if (npa_codec_avcodec_parameters_from_context(par, ctx) < 0 ||
+            npa_codec_avcodec_parameters_to_context(ctx, par) < 0 ||
+            npa_codec_avcodec_parameters_to_context(ctx, (AVCodecParameters *)legacy_par) < 0) {
+            fprintf(stderr, "AV_CODEC_ID_NONE parameter round-trip failed\n");
+            goto fail14;
+        }
+        if (NPA_LD(ctx, NPA_LEGACY_CTX_CODEC_ID, unsigned) != 0 ||
+            ctx_entry->modern->codec_id != AV_CODEC_ID_NONE ||
+            NPA_LD(par, NPA_LEGACY_PARAMS_CODEC_ID, unsigned) != 0 ||
+            par_entry->modern->codec_id != AV_CODEC_ID_NONE) {
+            fprintf(stderr, "AV_CODEC_ID_NONE changed across shadow round-trip\n");
+            goto fail14;
+        }
+        npa_codec_avcodec_parameters_free(&par);
+        npa_codec_avcodec_free_context(&ctx);
+        return 0;
+fail14:
+        npa_codec_avcodec_parameters_free(&par);
+        npa_codec_avcodec_free_context(&ctx);
+        return 1;
+    }
+    if (mode == 15) {
+        static const struct {
+            enum AVCodecID id;
+            enum AVMediaType type;
+        } cases[] = {
+            { AV_CODEC_ID_RV60, AVMEDIA_TYPE_VIDEO },
+            { AV_CODEC_ID_QOI, AVMEDIA_TYPE_VIDEO },
+            { AV_CODEC_ID_QOA, AVMEDIA_TYPE_AUDIO },
+            { AV_CODEC_ID_BONK, AVMEDIA_TYPE_AUDIO },
+        };
+        for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+            AVFormatContext *modern = avformat_alloc_context();
+            AVStream *stream = avformat_new_stream(modern, NULL);
+            npa_shadow *format;
+            void *lp;
+            unsigned expected = (unsigned)(NPA_SYNTHETIC_CODEC_ID_TAG | cases[i].id);
+            unsigned legacy_id;
+            const AVCodec *codec;
+            AVCodecContext *ctx = NULL, *from_demux = NULL, *from_shim = NULL;
+            AVCodecParameters *par = NULL;
+            int failed = 0;
+
+            if (!modern || !stream)
+                abort();
+            stream->codecpar->codec_type = cases[i].type;
+            stream->codecpar->codec_id = cases[i].id;
+            format = shadow_create(modern);
+            shadow_rebuild_streams(format);
+            lp = npa_ld_ptr(format->streams[0], NPA_LEGACY_STREAM_CODECPAR);
+            legacy_id = npa_ld_u32(lp, NPA_LEGACY_CODECPAR_CODEC_ID);
+            if (!legacy_id || (int)legacy_id <= 0 || legacy_id != expected) {
+                fprintf(stderr, "post-4.4 codec %d got legacy id 0x%x\n",
+                        cases[i].id, legacy_id);
+                failed = 1;
+            }
+            codec = npa_codec_avcodec_find_decoder((enum AVCodecID)legacy_id);
+            if (!codec || codec->id != cases[i].id) {
+                fprintf(stderr, "find_decoder(0x%x) did not resolve codec %d\n",
+                        legacy_id, cases[i].id);
+                failed = 1;
+            }
+            if (!failed) {
+                ctx = npa_codec_avcodec_alloc_context3(codec);
+                from_demux = npa_codec_avcodec_alloc_context3(NULL);
+                from_shim = npa_codec_avcodec_alloc_context3(NULL);
+                par = npa_codec_avcodec_parameters_alloc();
+                if (!ctx || !from_demux || !from_shim || !par)
+                    abort();
+                if (NPA_LD(ctx, NPA_LEGACY_CTX_CODEC_ID, unsigned) != expected ||
+                    npa_ctx_find(ctx)->modern->codec_id != cases[i].id) {
+                    fprintf(stderr, "alloc_context3 lost synthetic codec id %d\n", cases[i].id);
+                    failed = 1;
+                }
+                if (npa_codec_avcodec_parameters_to_context(from_demux, lp) < 0 ||
+                    NPA_LD(from_demux, NPA_LEGACY_CTX_CODEC_ID, unsigned) != expected ||
+                    npa_ctx_find(from_demux)->modern->codec_id != cases[i].id) {
+                    fprintf(stderr, "demux codecpar -> context lost codec id %d\n", cases[i].id);
+                    failed = 1;
+                }
+                if (npa_codec_avcodec_parameters_from_context(par, ctx) < 0 ||
+                    NPA_LD(par, NPA_LEGACY_PARAMS_CODEC_ID, unsigned) != expected ||
+                    npa_params_find(par)->modern->codec_id != cases[i].id ||
+                    npa_codec_avcodec_parameters_to_context(from_shim, par) < 0 ||
+                    NPA_LD(from_shim, NPA_LEGACY_CTX_CODEC_ID, unsigned) != expected ||
+                    npa_ctx_find(from_shim)->modern->codec_id != cases[i].id) {
+                    fprintf(stderr, "shim params round-trip lost codec id %d\n", cases[i].id);
+                    failed = 1;
+                }
+            }
+            npa_codec_avcodec_parameters_free(&par);
+            npa_codec_avcodec_free_context(&from_shim);
+            npa_codec_avcodec_free_context(&from_demux);
+            npa_codec_avcodec_free_context(&ctx);
+            avformat_free_context(format->modern);
+            shadow_destroy(format);
+            if (failed)
+                return 1;
+        }
+        return 0;
+    }
+    if (mode == 16) {
+        for (size_t i = 0; i < sizeof(npa_codec_id_map) / sizeof(npa_codec_id_map[0]); i++) {
+            int modern = npa_codec_id_map[i].modern;
+            int legacy = npa_codec_id_map[i].legacy;
+            if (legacy <= 0 ||
+                npa_codec_id_to_legacy(modern) != legacy ||
+                npa_codec_id_to_modern(legacy) != modern ||
+                npa_codec_id_to_modern(npa_codec_id_to_legacy(modern)) != modern) {
+                fprintf(stderr, "codec id map entry (%d -> %d) is not invertible\n",
+                        modern, legacy);
+                return 1;
+            }
+            if (((unsigned)legacy & NPA_SYNTHETIC_CODEC_ID_TAG) &&
+                legacy != (NPA_SYNTHETIC_CODEC_ID_TAG | modern)) {
+                fprintf(stderr, "synthetic codec id entry (%d -> 0x%x) is malformed\n",
+                        modern, (unsigned)legacy);
+                return 1;
+            }
+        }
+        if (npa_codec_id_to_modern(156) != AV_CODEC_ID_NONE ||
+            npa_codec_id_to_modern(NPA_SYNTHETIC_CODEC_ID_TAG) != AV_CODEC_ID_NONE ||
+            npa_codec_id_to_modern(NPA_SYNTHETIC_CODEC_ID_TAG | 999999) != AV_CODEC_ID_NONE ||
+            npa_codec_id_to_legacy(NPA_SYNTHETIC_CODEC_ID_TAG | 999999) != AV_CODEC_ID_NONE ||
+            npa_codec_id_to_legacy(-1) != -1 ||
+            npa_codec_id_to_modern(-1) != -1 ||
+            npa_codec_id_to_legacy(AV_CODEC_ID_XWD) != 157 ||
+            npa_codec_id_to_modern(157) != AV_CODEC_ID_XWD ||
+            npa_codec_id_to_legacy(AV_CODEC_ID_VVC) != 196 ||
+            npa_codec_id_to_modern(196) != AV_CODEC_ID_VVC ||
+            npa_pix_fmt_to_legacy(195) != -1) {
+            fprintf(stderr, "codec/pixfmt boundary invariant failed\n");
+            return 1;
+        }
+        return 0;
+    }
+    abort();
+}
+
 NPA_EXPORT int npa_probe_extradata(int mode)
 {
+    if (mode >= 14)
+        return probe_codec_id_mapping(mode);
     if (mode >= 11)
         return probe_empty_subtitle(mode);
     if (mode >= 5)

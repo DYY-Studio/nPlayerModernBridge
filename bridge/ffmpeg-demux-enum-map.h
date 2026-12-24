@@ -3,13 +3,18 @@
  *
  * libavcodec/libavutil renumber AVCodecID and AVPixelFormat across major
  * versions. The demux shim copies those fields into the app's 4.4.x shaped
- * shadow, so each value is translated back here. A value with no 4.4.x
- * equivalent maps to the neutral codec/format so the app never matches a
- * different codec or pixel format by accident.
+ * shadow, so each value is translated back here.
+ *
+ * AVPixelFormat values with no 4.4.x equivalent map to -1 (AV_PIX_FMT_NONE).
+ * Non-zero AVCodecID values with no 4.4.x equivalent map to a reversible
+ * positive synthetic value (NPA_SYNTHETIC_CODEC_ID_TAG | modern) so the
+ * host retains the track and the modern codec bridge recovers the real id.
  */
 
 #ifndef NPA_FFMPEG_DEMUX_ENUM_MAP_H
 #define NPA_FFMPEG_DEMUX_ENUM_MAP_H
+
+#define NPA_SYNTHETIC_CODEC_ID_TAG 0x40000000
 
 typedef struct npa_enum_map_entry {
     int modern;
@@ -114,27 +119,27 @@ static const npa_enum_map_entry npa_codec_id_map[] = {
     { 250, 32825 },
     { 251, 32826 },
     { 252, 32827 },
-    { 253, 0 },
-    { 254, 0 },
-    { 255, 0 },
-    { 256, 0 },
-    { 257, 0 },
-    { 258, 0 },
-    { 259, 0 },
-    { 260, 0 },
-    { 261, 0 },
-    { 262, 0 },
-    { 263, 0 },
-    { 264, 0 },
-    { 265, 0 },
-    { 266, 0 },
-    { 267, 0 },
-    { 268, 0 },
-    { 269, 0 },
-    { 270, 0 },
-    { 271, 0 },
-    { 272, 0 },
-    { 273, 0 },
+    { 253, NPA_SYNTHETIC_CODEC_ID_TAG | 253 },
+    { 254, NPA_SYNTHETIC_CODEC_ID_TAG | 254 },
+    { 255, NPA_SYNTHETIC_CODEC_ID_TAG | 255 },
+    { 256, NPA_SYNTHETIC_CODEC_ID_TAG | 256 },
+    { 257, NPA_SYNTHETIC_CODEC_ID_TAG | 257 },
+    { 258, NPA_SYNTHETIC_CODEC_ID_TAG | 258 },
+    { 259, NPA_SYNTHETIC_CODEC_ID_TAG | 259 },
+    { 260, NPA_SYNTHETIC_CODEC_ID_TAG | 260 },
+    { 261, NPA_SYNTHETIC_CODEC_ID_TAG | 261 },
+    { 262, NPA_SYNTHETIC_CODEC_ID_TAG | 262 },
+    { 263, NPA_SYNTHETIC_CODEC_ID_TAG | 263 },
+    { 264, NPA_SYNTHETIC_CODEC_ID_TAG | 264 },
+    { 265, NPA_SYNTHETIC_CODEC_ID_TAG | 265 },
+    { 266, NPA_SYNTHETIC_CODEC_ID_TAG | 266 },
+    { 267, NPA_SYNTHETIC_CODEC_ID_TAG | 267 },
+    { 268, NPA_SYNTHETIC_CODEC_ID_TAG | 268 },
+    { 269, NPA_SYNTHETIC_CODEC_ID_TAG | 269 },
+    { 270, NPA_SYNTHETIC_CODEC_ID_TAG | 270 },
+    { 271, NPA_SYNTHETIC_CODEC_ID_TAG | 271 },
+    { 272, NPA_SYNTHETIC_CODEC_ID_TAG | 272 },
+    { 273, NPA_SYNTHETIC_CODEC_ID_TAG | 273 },
     { 65567, 67584 },
     { 65568, 67585 },
     { 65569, 67586 },
@@ -160,23 +165,23 @@ static const npa_enum_map_entry npa_codec_id_map[] = {
     { 69679, 71696 },
     { 69680, 71697 },
     { 69681, 71698 },
-    { 69682, 0 },
-    { 69683, 0 },
-    { 69684, 0 },
-    { 69685, 0 },
-    { 69686, 0 },
-    { 69687, 0 },
-    { 69688, 0 },
-    { 69689, 0 },
-    { 69690, 0 },
-    { 69691, 0 },
-    { 69692, 0 },
-    { 69693, 0 },
+    { 69682, NPA_SYNTHETIC_CODEC_ID_TAG | 69682 },
+    { 69683, NPA_SYNTHETIC_CODEC_ID_TAG | 69683 },
+    { 69684, NPA_SYNTHETIC_CODEC_ID_TAG | 69684 },
+    { 69685, NPA_SYNTHETIC_CODEC_ID_TAG | 69685 },
+    { 69686, NPA_SYNTHETIC_CODEC_ID_TAG | 69686 },
+    { 69687, NPA_SYNTHETIC_CODEC_ID_TAG | 69687 },
+    { 69688, NPA_SYNTHETIC_CODEC_ID_TAG | 69688 },
+    { 69689, NPA_SYNTHETIC_CODEC_ID_TAG | 69689 },
+    { 69690, NPA_SYNTHETIC_CODEC_ID_TAG | 69690 },
+    { 69691, NPA_SYNTHETIC_CODEC_ID_TAG | 69691 },
+    { 69692, NPA_SYNTHETIC_CODEC_ID_TAG | 69692 },
+    { 69693, NPA_SYNTHETIC_CODEC_ID_TAG | 69693 },
     { 81924, 83968 },
     { 81925, 83969 },
     { 81926, 83970 },
-    { 81927, 0 },
-    { 81928, 0 },
+    { 81927, NPA_SYNTHETIC_CODEC_ID_TAG | 81927 },
+    { 81928, NPA_SYNTHETIC_CODEC_ID_TAG | 81928 },
     { 86084, 88064 },
     { 86085, 88065 },
     { 86086, 88066 },
@@ -204,21 +209,21 @@ static const npa_enum_map_entry npa_codec_id_map[] = {
     { 86108, 88088 },
     { 86109, 88089 },
     { 86110, 88090 },
-    { 86111, 0 },
-    { 86112, 0 },
-    { 86113, 0 },
-    { 86114, 0 },
-    { 86115, 0 },
-    { 86116, 0 },
-    { 86117, 0 },
-    { 86118, 0 },
-    { 86119, 0 },
-    { 86120, 0 },
-    { 86121, 0 },
-    { 86122, 0 },
-    { 86123, 0 },
-    { 86124, 0 },
-    { 86125, 0 },
+    { 86111, NPA_SYNTHETIC_CODEC_ID_TAG | 86111 },
+    { 86112, NPA_SYNTHETIC_CODEC_ID_TAG | 86112 },
+    { 86113, NPA_SYNTHETIC_CODEC_ID_TAG | 86113 },
+    { 86114, NPA_SYNTHETIC_CODEC_ID_TAG | 86114 },
+    { 86115, NPA_SYNTHETIC_CODEC_ID_TAG | 86115 },
+    { 86116, NPA_SYNTHETIC_CODEC_ID_TAG | 86116 },
+    { 86117, NPA_SYNTHETIC_CODEC_ID_TAG | 86117 },
+    { 86118, NPA_SYNTHETIC_CODEC_ID_TAG | 86118 },
+    { 86119, NPA_SYNTHETIC_CODEC_ID_TAG | 86119 },
+    { 86120, NPA_SYNTHETIC_CODEC_ID_TAG | 86120 },
+    { 86121, NPA_SYNTHETIC_CODEC_ID_TAG | 86121 },
+    { 86122, NPA_SYNTHETIC_CODEC_ID_TAG | 86122 },
+    { 86123, NPA_SYNTHETIC_CODEC_ID_TAG | 86123 },
+    { 86124, NPA_SYNTHETIC_CODEC_ID_TAG | 86124 },
+    { 86125, NPA_SYNTHETIC_CODEC_ID_TAG | 86125 },
     { 94217, 96256 },
     { 94218, 96257 },
     { 94219, 96258 },
@@ -236,7 +241,7 @@ static const npa_enum_map_entry npa_codec_id_map[] = {
     { 94231, 96270 },
     { 94232, 96271 },
     { 94233, 96272 },
-    { 94234, 0 },
+    { 94234, NPA_SYNTHETIC_CODEC_ID_TAG | 94234 },
     { 98307, 100352 },
     { 98308, 100353 },
     { 98309, 100354 },
@@ -245,11 +250,11 @@ static const npa_enum_map_entry npa_codec_id_map[] = {
     { 98312, 100357 },
     { 98313, 100358 },
     { 98314, 100359 },
-    { 98315, 0 },
-    { 98316, 0 },
-    { 98317, 0 },
-    { 135170, 0 },
-    { 135171, 0 },
+    { 98315, NPA_SYNTHETIC_CODEC_ID_TAG | 98315 },
+    { 98316, NPA_SYNTHETIC_CODEC_ID_TAG | 98316 },
+    { 98317, NPA_SYNTHETIC_CODEC_ID_TAG | 98317 },
+    { 135170, NPA_SYNTHETIC_CODEC_ID_TAG | 135170 },
+    { 135171, NPA_SYNTHETIC_CODEC_ID_TAG | 135171 },
 };
 
 static const npa_enum_map_entry npa_pix_fmt_map[] = {
@@ -491,9 +496,34 @@ static inline int npa_enum_lookup(const npa_enum_map_entry *table, unsigned coun
 
 static inline int npa_codec_id_to_legacy(int codec_id)
 {
-    return npa_enum_lookup(npa_codec_id_map,
-                           sizeof(npa_codec_id_map) / sizeof(npa_codec_id_map[0]),
-                           codec_id);
+    int mapped;
+
+    if (codec_id <= 0)
+        return codec_id;
+    mapped = npa_enum_lookup(npa_codec_id_map,
+                             sizeof(npa_codec_id_map) / sizeof(npa_codec_id_map[0]),
+                             codec_id);
+    if (mapped == codec_id && ((unsigned)codec_id & NPA_SYNTHETIC_CODEC_ID_TAG))
+        return 0;
+    return mapped;
+}
+
+static inline int npa_codec_id_to_modern(int legacy_codec_id)
+{
+    unsigned i;
+    int occupied = 0;
+
+    if (legacy_codec_id <= 0)
+        return legacy_codec_id;
+    for (i = 0; i < sizeof(npa_codec_id_map) / sizeof(npa_codec_id_map[0]); i++) {
+        if (npa_codec_id_map[i].legacy == legacy_codec_id)
+            return npa_codec_id_map[i].modern;
+        if (npa_codec_id_map[i].modern == legacy_codec_id)
+            occupied = 1;
+    }
+    if (occupied || ((unsigned)legacy_codec_id & NPA_SYNTHETIC_CODEC_ID_TAG))
+        return 0;
+    return legacy_codec_id;
 }
 
 static inline int npa_pix_fmt_to_legacy(int pix_fmt)

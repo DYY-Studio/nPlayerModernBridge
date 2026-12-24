@@ -99,3 +99,13 @@ def test_empty_subtitles_can_be_released_and_reused(lifetime_probe, mode):
     result = subprocess.run([str(executable), str(dylib), str(mode)],
                             text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("mode", range(14, 17), ids=[
+    "codec-id-none", "post-44-synthetic-roundtrip", "codec-id-map-invariants",
+])
+def test_codec_id_bidirectional_mapping(lifetime_probe, mode):
+    executable, dylib = lifetime_probe
+    result = subprocess.run([str(executable), str(dylib), str(mode)],
+                            text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr

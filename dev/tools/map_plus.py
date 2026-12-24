@@ -28,10 +28,12 @@ import lief
 IMAGEBASE = 0x100000000
 TEXT = "__text"
 STUBS = "__stubs"
+OBJC_STUBS = "__objc_stubs"
 WINDOW = 16
 STEP = 4
 GAP_MAX = 0x1000
 STUB_LENGTH = 12
+OBJC_STUB_LENGTH = 32
 
 
 def _mask(word: int) -> int:
@@ -101,6 +103,7 @@ class Image:
     raw: bytes
     text: Section
     stubs: Section | None
+    objc_stubs: Section | None
     func_starts: tuple[int, ...]
     symbols: dict[int, str]
 
@@ -135,9 +138,42 @@ class Image:
             raw=raw,
             text=sections[TEXT],
             stubs=sections.get(STUBS),
+            objc_stubs=sections.get(OBJC_STUBS),
             func_starts=starts,
             symbols=symbols,
         )
+
+    def objc_stub_selector(self, offset: int) -> bytes | None:
+        if self.objc_stubs is None or not (self.objc_stubs.start <= offset < self.objc_stubs.end):
+            return None
+        w0 = _word(self.raw, offset)
+        w1 = _word(self.raw, offset + 4)
+        if w0 & 0x9F00001F != 0x90000001 or w1 & 0xFFC003FF != 0xF9400021:
+            return None
+        imm = (((w0 >> 5) & 0x7FFFF) << 2) | ((w0 >> 29) & 3)
+        if imm & (1 << 20):
+            imm -= 1 << 21
+        page = ((offset + IMAGEBASE) & ~0xFFF) + (imm << 12)
+        selref = page + ((w1 >> 10) & 0xFFF) * 8 - IMAGEBASE
+        if not 0 <= selref <= len(self.raw) - 8:
+            return None
+        sel_off = int.from_bytes(self.raw[selref : selref + 8], "little") & 0xFFFFFFFFF
+        if sel_off >= IMAGEBASE:
+            sel_off -= IMAGEBASE
+        if not 0 <= sel_off < len(self.raw):
+            return None
+        end = self.raw.find(b"\x00", sel_off)
+        return self.raw[sel_off:end] if end != -1 else None
+
+    def objc_stub_for(self, selector: bytes) -> int | None:
+        if self.objc_stubs is None:
+            return None
+        hits = [
+            offset + IMAGEBASE
+            for offset in range(self.objc_stubs.start, self.objc_stubs.end, OBJC_STUB_LENGTH)
+            if self.objc_stub_selector(offset) == selector
+        ]
+        return hits[0] if len(hits) == 1 else None
 
     def stub_for(self, symbol: str) -> int | None:
         """The lazy stub whose GOT slot binds ``symbol``, as a VM address."""
@@ -261,6 +297,9 @@ class Mapper:
 
     def old_target(self, address: int) -> int | None:
         offset = address - IMAGEBASE
+        selector = self.standard.objc_stub_selector(offset)
+        if selector is not None:
+            return self.plus.objc_stub_for(selector)
         mapped = self.offset(offset)
         if mapped is None:
             return None

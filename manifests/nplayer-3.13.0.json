@@ -2383,6 +2383,33 @@
           "old_target": "0x100240C84"
         }
       ]
+    },
+    {
+      "id": "archive",
+      "apis": [
+        {
+          "symbol": "npa_archive_is_extension",
+          "call_sites": [
+            "0x100AD4C28",
+            "0x100AD657C"
+          ],
+          "old_target": "0x100AD3830"
+        },
+        {
+          "symbol": "npa_archive_url_can_extract",
+          "call_sites": [
+            "0x1009E5B4C"
+          ],
+          "old_target": "0x10113F160"
+        },
+        {
+          "symbol": "npa_archive_extract_invoke",
+          "call_sites": [
+            "0x100AD7D98"
+          ],
+          "old_target": "0x100AD7FCC"
+        }
+      ]
     }
   ],
   "dylibs": [
@@ -2582,6 +2609,21 @@
       "conflicts": [
         "ffmpeg-core",
         "ffmpeg-full"
+      ]
+    },
+    {
+      "id": "archive",
+      "library_version": "26.06",
+      "basename": "LibArchiveBridge.dylib",
+      "build": {
+        "source": "bridge/npa_archive_dylib.c",
+        "exports": "bridge/archive.exports",
+        "closure": "build/deps/lzma-closure.txt",
+        "include_root": "build/deps/lzma/include",
+        "lib_root": "build/deps/lzma/lib"
+      },
+      "domains": [
+        "archive"
       ]
     }
   ]

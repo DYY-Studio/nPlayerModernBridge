@@ -226,6 +226,12 @@ def verify_bridge(path: Path, dylib: Dylib, manifest: Manifest | None = None) ->
     checks.run("bridge.initializers", lambda: _bridge_initializers(binary))
     checks.run("bridge.host_paths", lambda: _host_paths(path))
     checks.run("bridge.callback", lambda: _bridge_callback(dylib))
+    from .archive_bindings import ARCHIVE_DYLIB_IDS, verify_table as verify_archive_table
+    if dylib.id in ARCHIVE_DYLIB_IDS:
+        checks.run(
+            "bridge.archive_bindings",
+            lambda: verify_archive_table(binary, manifest, dylib.id),
+        )
     from .renderer_bindings import RENDERER_DYLIB_IDS, verify_table
     if dylib.id in RENDERER_DYLIB_IDS:
         checks.run(

@@ -1838,7 +1838,7 @@ static SRes npa_7z_decode_header_folder(
         }
     }
 
-    if (is_encoded_header && cf.uses_aes && !has_folder_crc &&
+    if (is_encoded_header && !cf.is_bcj2 && cf.uses_aes && !has_folder_crc &&
         (cf.single.main == NULL || cf.single.main->method_id == NPA_7Z_ID_COPY)) {
         ctx->encoded_header_was_raw_aes = true;
     }

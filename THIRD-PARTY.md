@@ -111,7 +111,7 @@ and disables grain. The corresponding port source is
 [`LICENSES/libplacebo-LGPL-2.1.txt`](LICENSES/libplacebo-LGPL-2.1.txt).
 No libplacebo runtime library is linked.
 
-## 7-Zip LZMA SDK (archive extraction closure)
+## `LibArchiveBridge.dylib`
 
 | Library | License | Version | Source |
 | --- | --- | --- | --- |
@@ -122,7 +122,8 @@ Public Domain pure-C modules listed in `deps/lzma.lock.json` (no C++ runtime,
 no unRAR code, no BSD-licensed Zstd/XXH64 modules). The build applies
 `deps/patches/lzma-open-ex.patch` to `C/7z.h` and `C/7zArcIn.c` to add
 `SzArEx_OpenEx`, allowing a caller-supplied folder decoder callback (for
-`7zAES` encrypted headers) and a header unpack size limit.
+`7zAES` encrypted headers) and a header unpack size limit. `bzip2` is linked
+from the Apple system library (`-lbz2`).
 
 ## Host patching tools
 

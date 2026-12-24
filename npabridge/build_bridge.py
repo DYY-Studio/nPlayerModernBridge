@@ -94,8 +94,9 @@ def verify_dylib(dylib_id: str, path: Path | None = None) -> dict[str, Any]:
     manifest_ = manifest()
     dylib = manifest_.dylib(dylib_id)
     report = verify.verify_bridge(path or output_path(dylib), dylib, manifest_)
+    from .archive_bindings import ARCHIVE_DYLIB_IDS
     from .renderer_bindings import HOST_MANIFESTS, RENDERER_DYLIB_IDS
-    if dylib_id in RENDERER_DYLIB_IDS:
+    if dylib_id in RENDERER_DYLIB_IDS or dylib_id in ARCHIVE_DYLIB_IDS:
         for name in HOST_MANIFESTS:
             host = load_manifest(ROOT / "manifests" / name)
             verify.verify_bridge(path or output_path(dylib), host.dylib(dylib_id), host).require()
@@ -112,9 +113,14 @@ def compile_dylib(
     object_file = object_file or object_path(dylib)
     object_file.parent.mkdir(parents=True, exist_ok=True)
     object_file.unlink(missing_ok=True)
+    from .archive_bindings import ARCHIVE_DYLIB_IDS, generate_header as generate_archive_header
     from .renderer_bindings import RENDERER_DYLIB_IDS, generate_header
     if dylib_id in RENDERER_DYLIB_IDS:
         generate_header(
+            ROOT / "manifests", OBJECT_ROOT / f"{dylib_id}-bindings.h", dylib_id
+        )
+    if dylib_id in ARCHIVE_DYLIB_IDS:
+        generate_archive_header(
             ROOT / "manifests", OBJECT_ROOT / f"{dylib_id}-bindings.h", dylib_id
         )
     _run(

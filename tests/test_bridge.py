@@ -198,6 +198,7 @@ class BridgeTests(unittest.TestCase):
                     self.skipTest(f"{dylib.basename} is not built")
                 report = build_bridge.verify_dylib(dylib.id, path)
                 codes = [check["code"] for check in report["checks"]]
+                from npabridge.archive_bindings import ARCHIVE_DYLIB_IDS
                 self.assertEqual(
                     codes,
                     [
@@ -209,6 +210,9 @@ class BridgeTests(unittest.TestCase):
                         "bridge.host_paths",
                         "bridge.callback",
                     ] + (
+                        ["bridge.archive_bindings"]
+                        if dylib.id in ARCHIVE_DYLIB_IDS else []
+                    ) + (
                         ["bridge.renderer_bindings"]
                         if dylib.id in RENDERER_DYLIB_IDS else []
                     ),

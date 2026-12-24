@@ -422,7 +422,7 @@ def test_truncated_encrypted_archive_reports_corrupt_not_wrong_password(probe_bu
     (src / "big.bin").write_bytes(os.urandom(32 * 1024))
     archive = tmp_path / "enc.7z"
     _make_7z(tool, archive, src, ["-m0=LZMA2", f"-mhe={mhe}", f"-p{COMPLEX_PASSWORD}"])
-    # For -mhe=off keep the header intact by zero-truncating past StartHeader? Truncating raw file breaks EOF check -> CORRUPT.
+    # Truncating the packed archive stream must report CORRUPT, not WRONG_PASSWORD.
     raw = archive.read_bytes()
     truncated = tmp_path / "trunc.7z"
     truncated.write_bytes(raw[: len(raw) - 10])

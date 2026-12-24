@@ -3,10 +3,10 @@
   "target": "arm64-apple-ios13.0",
   "sources": {
     "ffmpeg-core": {
-      "version": "4.4.8",
-      "url": "https://ffmpeg.org/releases/ffmpeg-4.4.8.tar.xz",
-      "archive_sha256": "c73848c4ae283d9eaee7be3b276affbc3543380483555500d0dd2c9b7e1c39c3",
-      "archive_name": "ffmpeg-4.4.8.tar.xz"
+      "version": "4.4.9",
+      "url": "https://ffmpeg.org/releases/ffmpeg-4.4.9.tar.xz",
+      "archive_sha256": "c85dc1f9f35c34bcd1bbba3fdbb44ece296e13769f822534b28b7b1c7be302a1",
+      "archive_name": "ffmpeg-4.4.9.tar.xz"
     },
     "dav1d": {
       "version": "1.5.4",

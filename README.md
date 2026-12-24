@@ -21,9 +21,9 @@ No jailbreak or JIT is required.
 - Attached subtitle fonts work when playing several videos in sequence.
 - No more stuck / frames-skipping when play High-Resolution movie.
 
-The default includes the subtitle improvements and FFmpeg 4.4.8. 
+The default includes the subtitle improvements and FFmpeg 4.4.9. 
 
-Experimental FFmpeg 9.0.2 and high-bit-depth software decoding options are available in the
+Experimental FFmpeg 9.0.3 and high-bit-depth software decoding options are available in the
 [advanced options](#advanced-options).
 
 <details>
@@ -110,7 +110,7 @@ and [advanced options](#advanced-options).
 ### 4. Install the output
 
 The patched IPA is written next to the input. With the default features, its
-name ends in `-libass_0.17.5-ffmpeg-full_4.4.8.ipa`.
+name ends in `-libass_0.17.5-ffmpeg-full_4.4.9.ipa`.
 Install it with your usual sideloading tool or LiveContainer.
 
 ## Documentation
@@ -175,11 +175,11 @@ Select exactly what you want:
 
 ```sh
 uv run npa-patch --dylib libass "/path/to/nPlayer_3.13.0.ipa"   # subtitles only, minimal and most benifited
-# subtitles plus the whole FFmpeg 4.4.8 (the default):
+# subtitles plus the whole FFmpeg 4.4.9 (the default):
 uv run npa-patch --dylib libass --dylib ffmpeg-full "/path/to/nPlayer_3.13.0.ipa"
-# subtitles plus the 4.4.8 core with the 9.0.2 scaler/resampler instead:
+# subtitles plus the 4.4.9 core with the 9.0.3 scaler/resampler instead:
 uv run npa-patch --dylib libass --dylib ffmpeg-util --dylib ffmpeg-core "/path/to/nPlayer_3.13.0.ipa"
-# subtitles plus the 9.0.2 input side with the output side at 4.4.8:
+# subtitles plus the 9.0.3 input side with the output side at 4.4.9:
 uv run npa-patch --dylib libass --dylib ffmpeg-modern --dylib ffmpeg-out "/path/to/nPlayer_3.13.0.ipa"
 # add the standalone high-bit-depth renderer to a selection:
 uv run npa-patch --dylib libass --dylib ffmpeg-full --dylib renderer-highbit "/path/to/nPlayer_3.13.0.ipa"
@@ -190,7 +190,7 @@ uv run npa-patch --dylib libass --dylib ffmpeg-full --dylib renderer-pp-hdr "/pa
 Be careful that the names are little tricky. Please check [Internals](docs/Internals.md) for more details.
 
 Overlapping FFmpeg selections cannot be combined:
-the 4.4.8 core and the 9.0.2 core are exclusive, and `ffmpeg-out` is refused
+the 4.4.9 core and the 9.0.3 core are exclusive, and `ffmpeg-out` is refused
 next to `ffmpeg-core`/`ffmpeg-full`. 
 
 These combinations are rejected before

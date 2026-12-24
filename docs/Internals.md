@@ -14,11 +14,11 @@ per unit; each unit uses one library generation.
 | selection | dylib | carries | ffmpeg |
 |---|---|---|---|
 | `libass` | `LibASSBridge.dylib` | subtitles | libass 0.17.5 |
-| `ffmpeg-full` *(default)* | `LibFFmpegFullBridge.dylib` | the whole surface: demux, decode, encode, mux, bitstream filters, scaler, resampler | 4.4.8 |
-| `ffmpeg-core` | `LibFFmpegCoreBridge.dylib` | the core: demux, decode, encode, mux, bitstream filters | 4.4.8 |
-| `ffmpeg-util` | `LibFFmpegUtilBridge.dylib` | the scaler and resampler - usually pairs with `ffmpeg-core` | 9.0.2 |
-| `ffmpeg-modern` *(nightly)* | `LibFFmpegModernBridge.dylib` | the input side: demux, subtitle decoding, playback/probe/poster decoding, scaler, resampler | 9.0.2 |
-| `ffmpeg-out` | `LibFFmpegOutBridge.dylib` | the output side: HLS session and muxer, SPDIF, poster encoding - usually pairs with `ffmpeg-modern` | 4.4.8 |
+| `ffmpeg-full` *(default)* | `LibFFmpegFullBridge.dylib` | the whole surface: demux, decode, encode, mux, bitstream filters, scaler, resampler | 4.4.9 |
+| `ffmpeg-core` | `LibFFmpegCoreBridge.dylib` | the core: demux, decode, encode, mux, bitstream filters | 4.4.9 |
+| `ffmpeg-util` | `LibFFmpegUtilBridge.dylib` | the scaler and resampler - usually pairs with `ffmpeg-core` | 9.0.3 |
+| `ffmpeg-modern` *(nightly)* | `LibFFmpegModernBridge.dylib` | the input side: demux, subtitle decoding, playback/probe/poster decoding, scaler, resampler | 9.0.3 |
+| `ffmpeg-out` | `LibFFmpegOutBridge.dylib` | the output side: HLS session and muxer, SPDIF, poster encoding - usually pairs with `ffmpeg-modern` | 4.4.9 |
 | `renderer-highbit` *(nightly, opt-in)* | `LibRendererHighBitBridge.dylib` | (S/W) converts P010 and planar 10-bit frames to `x420` / `x422` / `x444`, plus planar 12-bit and 16-bit frames to `sv22` / `sv44`; independent of the selected FFmpeg bridge | app 3.13.0 frame ABI |
 | `renderer-pp-hdr` *(nightly, opt-in)* | `LibRendererPPHDRBridge.dylib` | (PP) high-bit-depth and HDR output fix for the Post Processing Metal path: renders into `RGBA16Float` and passes PQ/HLG through to the display instead of tone-mapping to SDR | app 3.13.0 Metal renderer |
 
@@ -97,43 +97,43 @@ every call site.
 | dylib | ffmpeg / libass | units (APIs / call sites) |
 |---|---|---|
 | `libass` | libass 0.17.5 | `libass` 15 / 16 |
-| `ffmpeg-full` (default) | 4.4.8 | `ffmpeg-core` 99 / 449, `libswscale` 5 / 13, `libswresample` 6 / 7 = 110 / 469 |
+| `ffmpeg-full` (default) | 4.4.9 | `ffmpeg-core` 99 / 449, `libswscale` 5 / 13, `libswresample` 6 / 7 = 110 / 469 |
 | `renderer-highbit` (experimental, opt-in) | app 3.13.0 frame ABI | renderer conversion 1 / 1 |
 | `renderer-pp-hdr` (experimental, opt-in) | app 3.13.0 Metal renderer | renderer PP high-bit-depth + HDR 1 / 1 |
-| `ffmpeg-core` | 4.4.8 | `ffmpeg-core` 99 / 449 |
-| `ffmpeg-util` | 9.0.2 | `libswscale` 5 / 13, `libswresample` 6 / 7 = 11 / 20 |
-| `ffmpeg-modern` | 9.0.2 | `ffmpeg-demux` 15 / 38, `libswscale` 5 / 13, `libswresample` 6 / 7, `ffmpeg-subdecode` 10 / 16, `ffmpeg-codec` 12 / 46 = 48 / 120 |
-| `ffmpeg-out` | 4.4.8 | `ffmpeg-hls` 66 / 130, `ffmpeg-spdif` 11 / 11, `ffmpeg-mjpeg` 13 / 13 = 90 / 154 |
+| `ffmpeg-core` | 4.4.9 | `ffmpeg-core` 99 / 449 |
+| `ffmpeg-util` | 9.0.3 | `libswscale` 5 / 13, `libswresample` 6 / 7 = 11 / 20 |
+| `ffmpeg-modern` | 9.0.3 | `ffmpeg-demux` 15 / 38, `libswscale` 5 / 13, `libswresample` 6 / 7, `ffmpeg-subdecode` 10 / 16, `ffmpeg-codec` 12 / 46 = 48 / 120 |
+| `ffmpeg-out` | 4.4.9 | `ffmpeg-hls` 66 / 130, `ffmpeg-spdif` 11 / 11, `ffmpeg-mjpeg` 13 / 13 = 90 / 154 |
 
 Selections whose call sites overlap are refused before anything is written:
 `ffmpeg-full` excludes `ffmpeg-util`, `ffmpeg-core`, `ffmpeg-modern` and
 `ffmpeg-out`; `ffmpeg-modern` excludes `ffmpeg-util`, `ffmpeg-core` and
 `ffmpeg-full`; `ffmpeg-out` excludes `ffmpeg-core` and `ffmpeg-full`, which
-already own its call sites at 4.4.8. `ffmpeg-out` is meant to be paired with
-`ffmpeg-modern`: the output side on 4.4.8 next to the 9.0.2 input side.
+already own its call sites at 4.4.9. `ffmpeg-out` is meant to be paired with
+`ffmpeg-modern`: the output side on 4.4.9 next to the 9.0.3 input side.
 
 ## Why the units are cut this way
 
 - `ffmpeg-core` is deliberately one unit covering libavutil, libavcodec and
   libavformat together: the app reads those structures directly, so half a swap
   would let one library interpret the other's memory.
-- The whole-4.4.8 dylib carries `ffmpeg-core` plus the scaler and resampler units,
+- The whole-4.4.9 dylib carries `ffmpeg-core` plus the scaler and resampler units,
   so a scaler failure does not take the demuxer with it while the three still
   share one libavutil.
-- The 9.0.2 core dylib carries five units. `ffmpeg-demux` is a demux-only slice of
-  9.0.2 libavformat serving the pure-playback demuxer and the loader for external
-  subtitle files; `ffmpeg-codec` is the matching slice of 9.0.2 libavcodec for the
+- The 9.0.3 core dylib carries five units. `ffmpeg-demux` is a demux-only slice of
+  9.0.3 libavformat serving the pure-playback demuxer and the loader for external
+  subtitle files; `ffmpeg-codec` is the matching slice of 9.0.3 libavcodec for the
   playback, probe and poster software decoders; both leave the rest of the app's
   4.4.5 avcodec behind a translated legacy-shaped shadow context.
-  `ffmpeg-subdecode` decodes subtitles through 9.0.2. `libswscale` and
+  `ffmpeg-subdecode` decodes subtitles through 9.0.3. `libswscale` and
   `libswresample` replace the scaler and resampler. All but one of the demux call
-  sites are also the 4.4.8 core's demux face, so this selection excludes
+  sites are also the 4.4.9 core's demux face, so this selection excludes
   `ffmpeg-core` and `ffmpeg-full`; the demux face adds `avformat_seek_file`, which
-  the 4.4.8 core never bound.
-- The `ffmpeg-util` dylib exists so the 4.4.8 core can be paired with a 9.0.2
+  the 4.4.9 core never bound.
+- The `ffmpeg-util` dylib exists so the 4.4.9 core can be paired with a 9.0.3
   scaler/resampler without touching avcodec; it carries only those two units.
 - The output-side dylib carries `ffmpeg-hls`, `ffmpeg-spdif` and
-  `ffmpeg-mjpeg` together: they share one 4.4.8 closure, and the app reaches
+  `ffmpeg-mjpeg` together: they share one 4.4.9 closure, and the app reaches
   them from three different subsystems (the MediaServer HLS session and its
   muxer, digital audio passthrough, poster/cover encoding), so one dylib keeps
   that closure single while each unit still falls back on its own.
@@ -256,16 +256,16 @@ notices are in `THIRD-PARTY.md`.
 - `LibASSBridge.dylib` statically links libass 0.17.5, FreeType, HarfBuzz,
   FriBidi, fontconfig and expat.
 - `LibFFmpegFullBridge.dylib` and `LibFFmpegCoreBridge.dylib` statically link
-  libavformat, libavcodec, libavutil, libswscale and libswresample 4.4.8 (the core
+  libavformat, libavcodec, libavutil, libswscale and libswresample 4.4.9 (the core
   dylib without the last two) plus libdav1d 1.5.4, built from the same sources as
   the app's own 4.4.5 so the two share one ABI; both closures pin dav1d 1.5.4
   because the app's own dav1d is a 1.x (API 6) build and FFmpeg 4.4 picks its
   decoder configuration from `FF_DAV1D_VERSION_AT_LEAST(6,0)`.
-- `LibFFmpegUtilBridge.dylib` links the `--disable-everything` 9.0.2 build of
+- `LibFFmpegUtilBridge.dylib` links the `--disable-everything` 9.0.3 build of
   libavutil, libswscale and libswresample.
-- `LibFFmpegModernBridge.dylib` statically links 9.0.2 libavutil, libavcodec,
+- `LibFFmpegModernBridge.dylib` statically links 9.0.3 libavutil, libavcodec,
   libavformat, libswscale and libswresample, with libdav1d 1.5.4 for AV1.
-- `LibFFmpegOutBridge.dylib` statically links the same 4.4.8 closure the
+- `LibFFmpegOutBridge.dylib` statically links the same 4.4.9 closure the
   default selection uses. Nothing is translated there: the shim only branches
   into that closure, so no shadow context and no per-call conversion is involved.
 - `LibRendererHighBitBridge.dylib` links CoreVideo and CoreFoundation only; its

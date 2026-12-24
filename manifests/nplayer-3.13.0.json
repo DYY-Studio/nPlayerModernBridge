@@ -2406,7 +2406,7 @@
     },
     {
       "id": "ffmpeg-util",
-      "library_version": "9.0.2",
+      "library_version": "9.0.3",
       "basename": "LibFFmpegUtilBridge.dylib",
       "build": {
         "source": "bridge/npa_ffmpeg_util_bridge.c",
@@ -2426,7 +2426,7 @@
     },
     {
       "id": "ffmpeg-core",
-      "library_version": "4.4.8",
+      "library_version": "4.4.9",
       "basename": "LibFFmpegCoreBridge.dylib",
       "build": {
         "source": "bridge/npa_ffmpeg_core_bridge.c",
@@ -2503,7 +2503,7 @@
     },
     {
       "id": "ffmpeg-full",
-      "library_version": "4.4.8",
+      "library_version": "4.4.9",
       "basename": "LibFFmpegFullBridge.dylib",
       "build": {
         "source": "bridge/npa_ffmpeg_full_bridge.c",
@@ -2526,7 +2526,7 @@
     },
     {
       "id": "ffmpeg-modern",
-      "library_version": "9.0.2",
+      "library_version": "9.0.3",
       "basename": "LibFFmpegModernBridge.dylib",
       "build": {
         "source": "bridge/npa_ffmpeg_modern_bridge.c",
@@ -2550,7 +2550,7 @@
     },
     {
       "id": "ffmpeg-out",
-      "library_version": "4.4.8",
+      "library_version": "4.4.9",
       "basename": "LibFFmpegOutBridge.dylib",
       "build": {
         "source": "bridge/npa_ffmpeg_out_bridge.c",

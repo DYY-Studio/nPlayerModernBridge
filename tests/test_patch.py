@@ -24,11 +24,11 @@ BASENAME = "LibASSBridge.dylib"
 # carries the manifest's app-level site, so these anchors moved on 2026-09-28,
 # when that site started being applied to all of them.
 PACKAGED_MAIN_SHA256 = "09dcc851d8a26fb27a6d7dbc789e3147f146ff4a7e6f1eb6b9df82bf105fd469"
-# the default selection: libass plus the whole FFmpeg 4.4.8 in one dylib
+# the default selection: libass plus the whole FFmpeg 4.4.9 in one dylib
 FULL_PACKAGED_MAIN_SHA256 = (
     "0ab724dc04125b44b69806fb60b30aad240289a59787d2bbe8be4aeaa88d98f4"
 )
-# the split alternative: libass plus core 4.4.8 plus the 9.0.2 scaler/resampler
+# the split alternative: libass plus core 4.4.9 plus the 9.0.3 scaler/resampler
 SPLIT_PACKAGED_MAIN_SHA256 = (
     "458c32b0262f97929a6b0f31fe725b8195ed747bf0fad24b241c299850a9bed8"
 )
@@ -104,7 +104,7 @@ class PatchFlowTests(unittest.TestCase):
 
     def test_default_run_installs_the_default_selection(self):
         expected = SOURCE_IPA.with_name(
-            f"{SOURCE_IPA.stem}-libass_0.17.5-ffmpeg-full_4.4.8.ipa"
+            f"{SOURCE_IPA.stem}-libass_0.17.5-ffmpeg-full_4.4.9.ipa"
         )
         expected.unlink(missing_ok=True)
         try:
@@ -176,13 +176,13 @@ class PatchFlowTests(unittest.TestCase):
         manifest = _manifest_with_an_extra_dylib()
         self.assertEqual(
             patch.default_output_name(SOURCE_IPA, manifest, manifest.units()).name,
-            "nPlayer_3.13.0-libass_0.17.5-ffmpeg-full_4.4.8-other_1.0.0.ipa",
+            "nPlayer_3.13.0-libass_0.17.5-ffmpeg-full_4.4.9-other_1.0.0.ipa",
         )
         self.assertEqual(
             patch.default_output_name(
                 SOURCE_IPA, manifest, manifest.units(("ffmpeg-util",))
             ).name,
-            "nPlayer_3.13.0-ffmpeg-util_9.0.2.ipa",
+            "nPlayer_3.13.0-ffmpeg-util_9.0.3.ipa",
         )
         self.assertEqual(
             patch.default_output_name(

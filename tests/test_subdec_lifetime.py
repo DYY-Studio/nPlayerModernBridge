@@ -18,7 +18,7 @@ def lifetime_probe(tmp_path_factory):
     if sys.platform != "darwin" or platform.machine() != "arm64" or not shutil.which("xcrun"):
         pytest.skip("requires Apple arm64 Catalyst host")
     if not (ROOT / "build/deps/ffmpeg-modern-closure.txt").is_file():
-        pytest.skip("requires the built FFmpeg 9.0.2 dependency closure")
+        pytest.skip("requires the built FFmpeg 9.0.3 dependency closure")
     directory = tmp_path_factory.mktemp("subdec-lifetime")
     obj = directory / "probe.o"
     dylib = directory / "probe.dylib"

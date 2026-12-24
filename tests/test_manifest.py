@@ -317,7 +317,7 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(build.closure, "build/deps/ffmpeg-util-closure.txt")
         self.assertEqual(build.include_root, "build/deps/ffmpeg-util/include")
         self.assertEqual(build.lib_root, "build/deps/ffmpeg-util/lib")
-        self.assertEqual(self.manifest.dylib("ffmpeg-util").library_version, "9.0.2")
+        self.assertEqual(self.manifest.dylib("ffmpeg-util").library_version, "9.0.3")
         self.assertEqual(
             self.manifest.dylib("ffmpeg-util").install_name, "@rpath/LibFFmpegUtilBridge.dylib"
         )

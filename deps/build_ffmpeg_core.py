@@ -2,16 +2,16 @@
 
 This is the closure that carries `libavformat`, `libavcodec` and `libavutil`
 for the unit that replaces the FFmpeg the app links statically today
-(4.4.5 -> 4.4.8). It is deliberately separate from `deps/build_ffmpeg_util.py`,
-which builds the 9.0.2 scaler/resampler closure for the other bridge dylib.
+(4.4.5 -> 4.4.9). It is deliberately separate from `deps/build_ffmpeg_util.py`,
+which builds the 9.0.3 scaler/resampler closure for the other bridge dylib.
 
 Three hazards this file exists to prevent:
 
 * the two closures must not share a source tree. `build_deps.extract_source`
   returns an existing `build/deps/sources/<name>/tree` verbatim, so reusing the
-  name `ffmpeg` would silently build 4.4.8 out of a 9.0.2 tree. Each lock
+  name `ffmpeg` would silently build 4.4.9 out of a 9.0.3 tree. Each lock
   therefore names its own FFmpeg source (`ffmpeg-core` in this lock,
-  `ffmpeg-modern` in the 9.0.2 one) and its own dav1d (`dav1d`,
+  `ffmpeg-modern` in the 9.0.3 one) and its own dav1d (`dav1d`,
   `dav1d-modern`); the two helpers below discover both keys from the lock
   instead of hardcoding them.
 * a dav1d version change must not leave objects compiled against the previous

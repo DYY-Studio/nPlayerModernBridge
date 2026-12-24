@@ -3,10 +3,10 @@
   "target": "arm64-apple-ios13.0",
   "sources": {
     "ffmpeg-modern": {
-      "version": "9.0.2",
-      "url": "https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz",
-      "archive_sha256": "8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e",
-      "archive_name": "ffmpeg-9.0.2.tar.xz"
+      "version": "9.0.3",
+      "url": "https://ffmpeg.org/releases/ffmpeg-9.0.3.tar.xz",
+      "archive_sha256": "ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da",
+      "archive_name": "ffmpeg-9.0.3.tar.xz"
     },
     "dav1d-modern": {
       "version": "1.5.4",
@@ -85,6 +85,6 @@
     "--disable-decoder=av1"
   ],
   "notes": [
-    "AV1 is decoded by libdav1d here, and the native av1 decoder is switched off: 9.0.2's av1dec is hardware-only (get_pixel_format() returns AVERROR(ENOSYS) without avctx->hwaccel, upstream comment \"Since now the av1 decoder doesn't support native decode\"), and the app never hands FFmpeg a hardware device, so with the native decoder registered first find_decoder(AV_CODEC_ID_AV1) could only ever fail. This closure uses its own dav1d-modern source key (separate from the 4.4 lock's dav1d key) so the two locks never share a build/deps/sources/ extraction directory."
+    "AV1 is decoded by libdav1d here, and the native av1 decoder is switched off: 9.0.3's av1dec is hardware-only (get_pixel_format() returns AVERROR(ENOSYS) without avctx->hwaccel, upstream comment \"Since now the av1 decoder doesn't support native decode\"), and the app never hands FFmpeg a hardware device, so with the native decoder registered first find_decoder(AV_CODEC_ID_AV1) could only ever fail. This closure uses its own dav1d-modern source key (separate from the 4.4 lock's dav1d key) so the two locks never share a build/deps/sources/ extraction directory."
   ]
 }

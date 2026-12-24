@@ -33,9 +33,9 @@ make bootstrap deps bridge      # host Keystone, iOS dependency closure, bridge 
 make verify test
 ```
 
-`deps/libass.lock.json` (libass closure), `deps/ffmpeg-util.lock.json` (9.0.2
-scaler/resampler), `deps/ffmpeg-core.lock.json` (the 4.4.8 closure: core,
-scaler and resampler) and `deps/ffmpeg-modern.lock.json` (the 9.0.2 core
+`deps/libass.lock.json` (libass closure), `deps/ffmpeg-util.lock.json` (9.0.3
+scaler/resampler), `deps/ffmpeg-core.lock.json` (the 4.4.9 closure: core,
+scaler and resampler) and `deps/ffmpeg-modern.lock.json` (the 9.0.3 core
 closure) pin every dependency (version, archive URL, SHA-256);
 the closure is built with `deps/ios-arm64.cross` and `deps/macos-arm64.native`.
 `deps/` is optional for users: the release ships the built `LibASSBridge.dylib`.

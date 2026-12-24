@@ -3,9 +3,9 @@
 The release set contains seven bridge dylibs and a host Keystone assembler.
 The sections below identify the third-party code used by each distributed
 binary. The bridge dependencies are built from pinned sources recorded in
-`deps/libass.lock.json` (libass closure), `deps/ffmpeg-util.lock.json` (9.0.2
-scaler/resampler), `deps/ffmpeg-core.lock.json` (the 4.4.8 closure) and
-`deps/ffmpeg-modern.lock.json` (the 9.0.2 core closure).
+`deps/libass.lock.json` (libass closure), `deps/ffmpeg-util.lock.json` (9.0.3
+scaler/resampler), `deps/ffmpeg-core.lock.json` (the 4.4.9 closure) and
+`deps/ffmpeg-modern.lock.json` (the 9.0.3 core closure).
 
 The dependency locks and `dev/README.md` identify the exact inputs and build
 configuration. Anyone distributing these binaries is responsible for providing
@@ -34,7 +34,7 @@ locked upstream source without this patch. Libass retains its ISC license.
 
 | Library | License | Version | Source |
 | --- | --- | --- | --- |
-| FFmpeg (libavutil, libswscale, libswresample) | LGPL-2.1-or-later | 9.0.2 | https://ffmpeg.org/releases/ |
+| FFmpeg (libavutil, libswscale, libswresample) | LGPL-2.1-or-later | 9.0.3 | https://ffmpeg.org/releases/ |
 
 The FFmpeg closure is configured with `--disable-everything` plus
 `--enable-swscale --enable-swresample`, and builds no decoder, demuxer, muxer,
@@ -45,7 +45,7 @@ license above is the one that applies.
 
 | Library | License | Version | Source |
 | --- | --- | --- | --- |
-| FFmpeg (libavformat, libavcodec, libavutil, libswresample) | LGPL-2.1-or-later | 4.4.8 | https://ffmpeg.org/releases/ |
+| FFmpeg (libavformat, libavcodec, libavutil, libswresample) | LGPL-2.1-or-later | 4.4.9 | https://ffmpeg.org/releases/ |
 | dav1d | BSD-2-Clause | 1.5.4 | https://code.videolan.org/videolan/dav1d |
 
 This closure mirrors the FFmpeg the app already carries, which is what makes
@@ -61,10 +61,10 @@ app's `sws_*` calls belong to `LibFFmpegUtilBridge.dylib`.
 
 | Library | License | Version | Source |
 | --- | --- | --- | --- |
-| FFmpeg (libavformat, libavcodec, libavutil, libswscale, libswresample) | LGPL-2.1-or-later | 4.4.8 | https://ffmpeg.org/releases/ |
+| FFmpeg (libavformat, libavcodec, libavutil, libswscale, libswresample) | LGPL-2.1-or-later | 4.4.9 | https://ffmpeg.org/releases/ |
 | dav1d | BSD-2-Clause | 1.5.4 | https://code.videolan.org/videolan/dav1d |
 
-The same 4.4.8 closure as `LibFFmpegCoreBridge.dylib`, linked whole so that one
+The same 4.4.9 closure as `LibFFmpegCoreBridge.dylib`, linked whole so that one
 dylib carries every FFmpeg entry point the app calls. Same licenses, same
 external libraries, no GPL part.
 
@@ -72,7 +72,7 @@ external libraries, no GPL part.
 
 | Library | License | Version | Source |
 | --- | --- | --- | --- |
-| FFmpeg (libavformat, libavcodec, libavutil, libswscale, libswresample) | LGPL-2.1-or-later | 9.0.2 | https://ffmpeg.org/releases/ |
+| FFmpeg (libavformat, libavcodec, libavutil, libswscale, libswresample) | LGPL-2.1-or-later | 9.0.3 | https://ffmpeg.org/releases/ |
 | dav1d | BSD-2-Clause | 1.5.4 | https://code.videolan.org/videolan/dav1d |
 
 This closure uses Secure Transport and the system zlib, bzlib and iconv
@@ -83,10 +83,10 @@ by dav1d. No GPL component is enabled.
 
 | Library | License | Version | Source |
 | --- | --- | --- | --- |
-| FFmpeg (libavformat, libavcodec, libavutil) | LGPL-2.1-or-later | 4.4.8 | https://ffmpeg.org/releases/ |
+| FFmpeg (libavformat, libavcodec, libavutil) | LGPL-2.1-or-later | 4.4.9 | https://ffmpeg.org/releases/ |
 | dav1d | BSD-2-Clause | 1.5.4 | https://code.videolan.org/videolan/dav1d |
 
-This output-side bridge is built from the same pinned 4.4.8 closure as
+This output-side bridge is built from the same pinned 4.4.9 closure as
 `LibFFmpegCoreBridge.dylib` and `LibFFmpegFullBridge.dylib`. No GPL component is
 enabled.
 
@@ -94,7 +94,7 @@ enabled.
 
 | Library | License | Version | Source |
 | --- | --- | --- | --- |
-| FFmpeg headers (libavutil) | LGPL-2.1-or-later | 4.4.8 | https://ffmpeg.org/releases/ |
+| FFmpeg headers (libavutil) | LGPL-2.1-or-later | 4.4.9 | https://ffmpeg.org/releases/ |
 
 This bridge compiles against the pinned FFmpeg headers for ABI definitions but
 links no FFmpeg archive. Its runtime dependencies are Apple system frameworks.

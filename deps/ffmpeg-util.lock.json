@@ -2,21 +2,21 @@
   "schema": 1,
   "target": "arm64-apple-ios13.0",
   "sources": {
-    "ffmpeg": {
+    "ffmpeg-util": {
       "version": "9.0.2",
       "url": "https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz",
       "archive_sha256": "8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e",
       "archive_name": "ffmpeg-9.0.2.tar.xz"
     }
   },
-  "prefix": "build/deps/ffmpeg",
-  "include_root": "build/deps/ffmpeg/include",
-  "closure": "build/deps/ffmpeg-closure.txt",
-  "verification": "build/deps/ffmpeg-verification.json",
+  "prefix": "build/deps/ffmpeg-util",
+  "include_root": "build/deps/ffmpeg-util/include",
+  "closure": "build/deps/ffmpeg-util-closure.txt",
+  "verification": "build/deps/ffmpeg-util-verification.json",
   "output_archives": [
-    "build/deps/ffmpeg/lib/libswscale.a",
-    "build/deps/ffmpeg/lib/libswresample.a",
-    "build/deps/ffmpeg/lib/libavutil.a"
+    "build/deps/ffmpeg-util/lib/libswscale.a",
+    "build/deps/ffmpeg-util/lib/libswresample.a",
+    "build/deps/ffmpeg-util/lib/libavutil.a"
   ],
   "system_link_args": [],
   "configure_args": [

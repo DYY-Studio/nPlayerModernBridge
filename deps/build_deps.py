@@ -2,7 +2,7 @@
 
 Sources come from officially released tarballs (or a pinned commit when
 upstream publishes no release), each verified against the SHA-256 in
-deps/sources.lock.json. Only static archives and headers are produced.
+deps/libass.lock.json. Only static archives and headers are produced.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPS = ROOT / "deps"
-LOCK_PATH = DEPS / "sources.lock.json"
+LOCK_PATH = DEPS / "libass.lock.json"
 CROSS_FILE = DEPS / "ios-arm64.cross"
 NATIVE_FILE = DEPS / "macos-arm64.native"
 BUILD_ROOT = ROOT / "build" / "deps"

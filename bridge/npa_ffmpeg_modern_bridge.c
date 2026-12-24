@@ -5,7 +5,7 @@
  * only) plus libswscale and libswresample, in one dylib. The demux face used to
  * live in its own LibFFmpegDemuxBridge.dylib, so this unit replaces that split
  * and is the alternative to taking the scaler/resampler alone from
- * LibFFmpegBridge.dylib. The two faces share nothing but libavutil, so each
+ * LibFFmpegUtilBridge.dylib. The two faces share nothing but libavutil, so each
  * stays in its own file and this translation unit pulls both in - the build
  * compiles one source per dylib.
  *

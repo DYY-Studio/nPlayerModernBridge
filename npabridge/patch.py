@@ -121,10 +121,10 @@ def selected_dylib_ids(units: Sequence[Unit]) -> tuple[str, ...]:
 
 
 def default_output_name(source: Path, manifest: Manifest, units: Sequence[Unit]) -> Path:
-    """`<stem>-<dylib id><library version>` for every selected dylib."""
+    """`<stem>-<dylib id>_<library version>` for every selected dylib."""
 
     parts = [
-        f"{dylib_id}{manifest.dylib(dylib_id).library_version}"
+        f"{dylib_id}_{manifest.dylib(dylib_id).library_version}"
         for dylib_id in selected_dylib_ids(units)
     ]
     return source.with_name(f"{source.stem}-{'-'.join(parts)}.ipa")

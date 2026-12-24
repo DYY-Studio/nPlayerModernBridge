@@ -89,7 +89,7 @@ def _dylib(dylib_id):
 
 class CodecManifestTests(unittest.TestCase):
     def setUp(self):
-        self.dylib = _dylib("ffmpeg-core902")
+        self.dylib = _dylib("ffmpeg-modern")
         self.domain = next(d for d in self.dylib.domains if d.id == "ffmpeg-codec")
         self.apis = {api.symbol: api for api in self.domain.apis}
 

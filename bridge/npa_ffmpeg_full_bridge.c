@@ -4,7 +4,7 @@
  * One dylib carries the whole FFmpeg 4.4.8 the app links statically:
  * libavutil, libavcodec, libavformat, libswscale and libswresample. It is the
  * alternative to splitting the swap across LibFFmpegCoreBridge.dylib (the core
- * at 4.4.8) and LibFFmpegBridge.dylib (the scaler and resampler at 9.0.2), and
+ * at 4.4.8) and LibFFmpegUtilBridge.dylib (the scaler and resampler at 9.0.2), and
  * it is selected or left out as a whole.
  *
  * Every entry point is a plain tail branch. 4.4.5 and 4.4.8 share one ABI, so

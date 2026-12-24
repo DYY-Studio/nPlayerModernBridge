@@ -44,22 +44,23 @@ on the device, and rtmps stays on the same open list as the rest of the matrix.
 
 For the same input the libass-only patch produces a main whose SHA-256 is
 `09dcc851d8a26fb27a6d7dbc789e3147f146ff4a7e6f1eb6b9df82bf105fd469`, the
-FFmpeg-only patch
-`56b96f63a8f751f8cca791a53b6ebcd7fe92b594c7a633028bd0561603bb63b5`, and the
-libass+ffmpeg selection
-`9f7acf21d112c5711cd505ce7d54c17742c577bcebb2c04d5f2aea7662cd6ded`. The default
-selection, libass plus the whole FFmpeg 4.4.8, is
+FFmpeg-only patch (`--dylib ffmpeg-util`)
+`c13540cd7e262711ab0d148cba7b51d5b21350f076d56d96427281ba2172dd50` (was
+`56b96f63...` before dylib rename), and the libass+ffmpeg-util selection
+`a1758f797ac1a0db87ec65f3f2069def7be46f5c352639441137748811846ff5` (was
+`9f7acf21...` before dylib rename). The default selection, libass plus the
+whole FFmpeg 4.4.8, is
 `0ab724dc04125b44b69806fb60b30aad240289a59787d2bbe8be4aeaa88d98f4`; the split
 alternative, libass with the 4.4.8 core and the 9.0.2 scaler/resampler, is
-`3dbcf7de246581c5b876e533a463960a094643f88e790cda118240462de9a9de`, the three-unit
-artifact the bridge was device-accepted on. Every selection carries the
-manifest's app-level sites (see the README), so these anchors moved on
-2026-09-28: first when the UPnP site started being applied to all of them, and
-the `--dylib ffmpeg` one again when the two font guards became app-level, since
-that is the only selection without libass. The artifacts the earlier matrix was
-accepted on therefore carry the previous hashes. Both selections rewrite the
-same 485 call sites plus the two font NOP guards, so they differ only in which
-dylibs carry the units.
+`458c32b0262f97929a6b0f31fe725b8195ed747bf0fad24b241c299850a9bed8` (was
+`3dbcf7de...` before dylib rename), the three-unit artifact the bridge was
+device-accepted on. Every selection carries the manifest's app-level sites (see
+the README), so these anchors moved on 2026-09-28: first when the UPnP site
+started being applied to all of them, and the `--dylib ffmpeg-util` one again
+when the two font guards became app-level, since that is the only selection
+without libass. The artifacts the earlier matrix was accepted on therefore carry
+the previous hashes. Both selections rewrite the same 485 call sites plus the
+two font NOP guards, so they differ only in which dylibs carry the units.
 
 As of the font lifecycle fix, the two font NOPs are scoped to
 `libass.extra_sites`. The earlier FFmpeg-only acceptance used global guards;
@@ -109,16 +110,16 @@ landed beside them on 4.4.8.
 
 - `ffmpeg-subdecode` (subtitle decoding) and `ffmpeg-codec` (playback, probe and
   poster software decode, 12 APIs over 46 call sites) join `ffmpeg-demux`,
-  `libswscale` and `libswresample` in `LibFFmpegCore902Bridge.dylib`. Their device
+  `libswscale` and `libswresample` in `LibFFmpegModernBridge.dylib`. Their device
   rows are the `subtitle-demux-face` / `subtitle-decode` and `ffmpeg-codec`
   entries in `dev/acceptance.json`.
-- `LibFFmpegOut448Bridge.dylib` carries the **output** side at 4.4.8 in three
-  units - `ffmpeg-hls448`, `ffmpeg-spdif448`, `ffmpeg-mjpeg448`, 154 call sites
+- `LibFFmpegOutBridge.dylib` carries the **output** side at 4.4.8 in three
+  units - `ffmpeg-hls`, `ffmpeg-spdif`, `ffmpeg-mjpeg`, 154 call sites
   over 90 entry points, no translation and no shadow - and is selectable
   together with the 9.0.2 input side. The two generations coexist in one process:
   playing an AC3 file and a subtitle sample leaves all six 9.0.2-side units
   `NEW` with no crash. Its own rows: the user's info-panel/poster row reads
-  `ffmpeg-mjpeg448` `NEW`; the SPDIF face reads `NEW` under an in-process drive
+  `ffmpeg-mjpeg` `NEW`; the SPDIF face reads `NEW` under an in-process drive
   that raises the app's SPDIF flag (the app enables SPDIF only on an HDMI route,
   so it never builds `media::SPDIF` here on its own); with the dylib removed the
   same drive reads `OLD` while the other units keep `NEW`, so the whole-dylib
@@ -134,11 +135,14 @@ landed beside them on 4.4.8.
   while the context pair (`0x100B63FF4`/`0x100B63E5C`) and `to_context` stay on
   4.4.5 and never cross. Device-verified; the same fix is on
   `feat/ffmpeg-demux-class-a`.
-- Anchors: the 4.4.8 selections and the default are 09dcc851..., 56b96f63...,
-  9f7acf21..., 0ab724dc..., 3dbcf7de... in the order above; the 9.0.2 pair is
-  e823aa1a... (`libass + ffmpeg-core902`, moved twice: 5a33aa13... -> b7a8f017...
-  with the AC3 fix -> e823aa1a... with the app-level sites) and c0990ab7...
-  (`libass + ffmpeg-core902 + ffmpeg-out448`, was 4abfb2ae...).
+- Anchors: the 4.4.8 selections and the default are `09dcc851...`,
+  `c13540cd...` (was `56b96f63...`), `a1758f79...` (was `9f7acf21...`),
+  `0ab724dc...`, `458c32b0...` (was `3dbcf7de...`) in the order above; the
+  9.0.2 pair is `7dc25fb5...` (`libass + ffmpeg-modern`, was `e823aa1a...`
+  before dylib rename; earlier 5a33aa13... -> b7a8f017... with the AC3 fix ->
+  e823aa1a... with the app-level sites) and `52aa495e...`
+  (`libass + ffmpeg-modern + ffmpeg-out`, was `c0990ab7...` before dylib rename;
+  earlier 4abfb2ae...).
 - The recipes used for the output side - reading the state words by PID, the
   SPDIF flag drive, the site-byte payload check, lldb on an abort - are recorded
   in `notes/playcover-debug-path.md` section 14.

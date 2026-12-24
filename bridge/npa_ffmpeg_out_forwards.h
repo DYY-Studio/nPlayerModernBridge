@@ -1,5 +1,5 @@
 /*
- * The entry points the ffmpeg-out448 unit forwards into its 4.4.8 closure.
+ * The entry points the ffmpeg-out unit forwards into its 4.4.8 closure.
  *
  * This dylib carries the output side of the app's FFmpeg use -- the HLS
  * session's transmux/transcode path (with that session's own demux and
@@ -15,8 +15,8 @@
  * carry the bare FFmpeg symbol; the prefix is added by the including macro.
  */
 
-#ifndef NPA_FFMPEG_OUT448_FORWARDS_H
-#define NPA_FFMPEG_OUT448_FORWARDS_H
+#ifndef NPA_FFMPEG_OUT_FORWARDS_H
+#define NPA_FFMPEG_OUT_FORWARDS_H
 
 #define NPA_HLS_FORWARDS(F) \
     F(av_bsf_alloc) \
@@ -112,4 +112,4 @@
     F(avcodec_receive_packet) \
     F(avcodec_send_frame)
 
-#endif /* NPA_FFMPEG_OUT448_FORWARDS_H */
+#endif /* NPA_FFMPEG_OUT_FORWARDS_H */

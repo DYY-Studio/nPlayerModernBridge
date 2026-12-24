@@ -168,7 +168,7 @@ class MachOTests(unittest.TestCase):
         for selection in (
             None,
             ("libass",),
-            ("ffmpeg",),
+            ("ffmpeg-util",),
             ("ffmpeg-full",),
             ("renderer-highbit",),
         ):

@@ -12,8 +12,8 @@ from npabridge.renderer_bindings import RENDERER_DYLIB_IDS
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = load_manifest(ROOT / "manifests/nplayer-3.13.0.json")
 LIBASS = ROOT / "build" / "LibASSBridge.dylib"
-FFMPEG = ROOT / "build" / "LibFFmpegBridge.dylib"
-FFMPEG_INCLUDE = ROOT / "build" / "deps" / "ffmpeg" / "include"
+FFMPEG = ROOT / "build" / "LibFFmpegUtilBridge.dylib"
+FFMPEG_INCLUDE = ROOT / "build" / "deps" / "ffmpeg-util" / "include"
 FFMPEG_SOURCE = ROOT / "bridge" / "npa_ffmpeg_util_bridge.c"
 ABI_PROBE = """\
 #include <stdint.h>
@@ -91,7 +91,7 @@ class BridgeTests(unittest.TestCase):
 
     def test_ffmpeg_dylib_exports_exactly_the_expected_symbols(self):
         if not FFMPEG.is_file():
-            self.skipTest("LibFFmpegBridge.dylib is not built")
+            self.skipTest("LibFFmpegUtilBridge.dylib is not built")
         self.assertEqual(
             set(build_bridge.nm_exports(FFMPEG)),
             {f"_{name}" for name in EXPECTED_FFMPEG_SYMBOLS},
@@ -99,15 +99,15 @@ class BridgeTests(unittest.TestCase):
 
     def test_ffmpeg_dylib_metadata(self):
         if not FFMPEG.is_file():
-            self.skipTest("LibFFmpegBridge.dylib is not built")
+            self.skipTest("LibFFmpegUtilBridge.dylib is not built")
         with mock.patch.object(
             macho.subprocess, "run", side_effect=AssertionError("shelled out")
         ):
             self.assertEqual(
-                macho.install_name(FFMPEG), "@rpath/LibFFmpegBridge.dylib"
+                macho.install_name(FFMPEG), "@rpath/LibFFmpegUtilBridge.dylib"
             )
             dependencies = macho.dependency_lines(FFMPEG)
-        external = [item for item in dependencies if item != "@rpath/LibFFmpegBridge.dylib"]
+        external = [item for item in dependencies if item != "@rpath/LibFFmpegUtilBridge.dylib"]
         self.assertEqual(
             [
                 item

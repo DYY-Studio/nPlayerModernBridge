@@ -31,8 +31,8 @@ class HighBitManifestTests(unittest.TestCase):
         for bridges in (
             ("libass",),
             ("libass", "ffmpeg-full"),
-            ("libass", "ffmpeg-core", "ffmpeg"),
-            ("libass", "ffmpeg-core902", "ffmpeg-out448"),
+            ("libass", "ffmpeg-core", "ffmpeg-util"),
+            ("libass", "ffmpeg-modern", "ffmpeg-out"),
         ):
             with self.subTest(bridges=bridges):
                 ids = (*bridges, "renderer-highbit")

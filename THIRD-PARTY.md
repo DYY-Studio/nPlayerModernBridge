@@ -3,9 +3,9 @@
 The release set contains seven bridge dylibs and a host Keystone assembler.
 The sections below identify the third-party code used by each distributed
 binary. The bridge dependencies are built from pinned sources recorded in
-`deps/sources.lock.json` (libass closure), `deps/ffmpeg.lock.json` (9.0.2
+`deps/libass.lock.json` (libass closure), `deps/ffmpeg-util.lock.json` (9.0.2
 scaler/resampler), `deps/ffmpeg-core.lock.json` (the 4.4.8 closure) and
-`deps/ffmpeg-core902.lock.json` (the 9.0.2 core closure).
+`deps/ffmpeg-modern.lock.json` (the 9.0.2 core closure).
 
 The dependency locks and `dev/README.md` identify the exact inputs and build
 configuration. Anyone distributing these binaries is responsible for providing
@@ -30,7 +30,7 @@ The default libass build applies
 provider-owned directory font snapshots. `bridge-isolation` builds the same
 locked upstream source without this patch. Libass retains its ISC license.
 
-## `LibFFmpegBridge.dylib`
+## `LibFFmpegUtilBridge.dylib`
 
 | Library | License | Version | Source |
 | --- | --- | --- | --- |
@@ -55,7 +55,7 @@ does this closure. zlib, bzlib and iconv are system libraries; dav1d is the only
 bundled one and is what decodes AV1 in this build. The closure also builds
 libswscale, for `LibFFmpegFullBridge.dylib`; this dylib references no `sws_*`
 symbol, so no scaler object is linked into it, and in the split selection the
-app's `sws_*` calls belong to `LibFFmpegBridge.dylib`.
+app's `sws_*` calls belong to `LibFFmpegUtilBridge.dylib`.
 
 ## `LibFFmpegFullBridge.dylib`
 
@@ -68,7 +68,7 @@ The same 4.4.8 closure as `LibFFmpegCoreBridge.dylib`, linked whole so that one
 dylib carries every FFmpeg entry point the app calls. Same licenses, same
 external libraries, no GPL part.
 
-## `LibFFmpegCore902Bridge.dylib`
+## `LibFFmpegModernBridge.dylib`
 
 | Library | License | Version | Source |
 | --- | --- | --- | --- |
@@ -79,7 +79,7 @@ This closure uses Secure Transport and the system zlib, bzlib and iconv
 libraries. FFmpeg's native AV1 decoder is disabled and AV1 decoding is provided
 by dav1d. No GPL component is enabled.
 
-## `LibFFmpegOut448Bridge.dylib`
+## `LibFFmpegOutBridge.dylib`
 
 | Library | License | Version | Source |
 | --- | --- | --- | --- |

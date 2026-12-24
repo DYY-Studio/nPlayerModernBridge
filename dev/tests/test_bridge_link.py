@@ -28,7 +28,7 @@ class BridgeLinkTests(unittest.TestCase):
         # selected font mode and artifacts left by earlier local builds.
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            exports = (ROOT / "bridge" / "bridge.exports").read_text(encoding="utf-8")
+            exports = (ROOT / "bridge" / "libass.exports").read_text(encoding="utf-8")
             mutated_exports = directory / "mutated.exports"
             mutated_exports.write_text(exports + "_ass_library_init\n", encoding="utf-8")
             archives, link_args = build_bridge.load_closure("libass")

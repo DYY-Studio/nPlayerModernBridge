@@ -1,5 +1,5 @@
 /*
- * Forwarding stubs for the ffmpeg-out448 unit.
+ * Forwarding stubs for the ffmpeg-out unit.
  *
  * The unit carries libavformat, libavcodec and libavutil 4.4.8 and forwards
  * the app's output-side calls -- the HLS session, the SPDIF mux and the MJPEG
@@ -10,11 +10,11 @@
  *
  * The site set is frozen in
  * docs/superpowers/specs/2026-09-27-ffmpeg-out448-unit-design.md and guarded by
- * tests/test_out448_manifest.py.
+ * tests/test_out_manifest.py.
  */
 
 #include "ffmpeg-core-abi.h"
-#include "npa_ffmpeg_out448_forwards.h"
+#include "npa_ffmpeg_out_forwards.h"
 
 #define NPA_FORWARD(prefix, symbol) \
     __asm__(".globl _npa_" #prefix "_" #symbol "\n_npa_" #prefix "_" #symbol ":\n\tb _" #symbol "\n");

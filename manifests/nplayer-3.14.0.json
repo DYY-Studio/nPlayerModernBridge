@@ -1661,7 +1661,7 @@
       ]
     },
     {
-      "id": "ffmpeg-hls448",
+      "id": "ffmpeg-hls",
       "apis": [
         {
           "symbol": "npa_hls_av_bsf_alloc",
@@ -2192,7 +2192,7 @@
       ]
     },
     {
-      "id": "ffmpeg-spdif448",
+      "id": "ffmpeg-spdif",
       "apis": [
         {
           "symbol": "npa_spdif_av_freep",
@@ -2274,7 +2274,7 @@
       ]
     },
     {
-      "id": "ffmpeg-mjpeg448",
+      "id": "ffmpeg-mjpeg",
       "apis": [
         {
           "symbol": "npa_mjpeg_av_frame_alloc",
@@ -2395,7 +2395,7 @@
       },
       "build": {
         "source": "bridge/npa_ass_bridge.c",
-        "exports": "bridge/bridge.exports",
+        "exports": "bridge/libass.exports",
         "closure": "build/deps/libass-closure.txt",
         "include_root": "build/deps/include",
         "lib_root": "build/deps/lib"
@@ -2405,15 +2405,15 @@
       ]
     },
     {
-      "id": "ffmpeg",
-      "library_version": "9.0.2",
-      "basename": "LibFFmpegBridge.dylib",
+      "id": "ffmpeg-util",
+      "library_version": "9.0.3",
+      "basename": "LibFFmpegUtilBridge.dylib",
       "build": {
         "source": "bridge/npa_ffmpeg_util_bridge.c",
         "exports": "bridge/ffmpeg-util.exports",
-        "closure": "build/deps/ffmpeg-closure.txt",
-        "include_root": "build/deps/ffmpeg/include",
-        "lib_root": "build/deps/ffmpeg/lib"
+        "closure": "build/deps/ffmpeg-util-closure.txt",
+        "include_root": "build/deps/ffmpeg-util/include",
+        "lib_root": "build/deps/ffmpeg-util/lib"
       },
       "domains": [
         "libswscale",
@@ -2421,12 +2421,12 @@
       ],
       "conflicts": [
         "ffmpeg-full",
-        "ffmpeg-core902"
+        "ffmpeg-modern"
       ]
     },
     {
       "id": "ffmpeg-core",
-      "library_version": "4.4.8",
+      "library_version": "4.4.9",
       "basename": "LibFFmpegCoreBridge.dylib",
       "build": {
         "source": "bridge/npa_ffmpeg_core_bridge.c",
@@ -2440,8 +2440,8 @@
       ],
       "conflicts": [
         "ffmpeg-full",
-        "ffmpeg-core902",
-        "ffmpeg-out448"
+        "ffmpeg-modern",
+        "ffmpeg-out"
       ]
     },
     {
@@ -2503,7 +2503,7 @@
     },
     {
       "id": "ffmpeg-full",
-      "library_version": "4.4.8",
+      "library_version": "4.4.9",
       "basename": "LibFFmpegFullBridge.dylib",
       "build": {
         "source": "bridge/npa_ffmpeg_full_bridge.c",
@@ -2518,22 +2518,22 @@
         "libswresample"
       ],
       "conflicts": [
-        "ffmpeg",
+        "ffmpeg-util",
         "ffmpeg-core",
-        "ffmpeg-core902",
-        "ffmpeg-out448"
+        "ffmpeg-modern",
+        "ffmpeg-out"
       ]
     },
     {
-      "id": "ffmpeg-core902",
-      "library_version": "9.0.2",
-      "basename": "LibFFmpegCore902Bridge.dylib",
+      "id": "ffmpeg-modern",
+      "library_version": "9.0.3",
+      "basename": "LibFFmpegModernBridge.dylib",
       "build": {
-        "source": "bridge/npa_ffmpeg_core902_bridge.c",
-        "exports": "bridge/ffmpeg-core902.exports",
-        "closure": "build/deps/ffmpeg-core902-closure.txt",
-        "include_root": "build/deps/ffmpeg-core902/include",
-        "lib_root": "build/deps/ffmpeg-core902/lib"
+        "source": "bridge/npa_ffmpeg_modern_bridge.c",
+        "exports": "bridge/ffmpeg-modern.exports",
+        "closure": "build/deps/ffmpeg-modern-closure.txt",
+        "include_root": "build/deps/ffmpeg-modern/include",
+        "lib_root": "build/deps/ffmpeg-modern/lib"
       },
       "domains": [
         "ffmpeg-demux",
@@ -2543,26 +2543,26 @@
         "ffmpeg-codec"
       ],
       "conflicts": [
-        "ffmpeg",
+        "ffmpeg-util",
         "ffmpeg-core",
         "ffmpeg-full"
       ]
     },
     {
-      "id": "ffmpeg-out448",
-      "library_version": "4.4.8",
-      "basename": "LibFFmpegOut448Bridge.dylib",
+      "id": "ffmpeg-out",
+      "library_version": "4.4.9",
+      "basename": "LibFFmpegOutBridge.dylib",
       "build": {
-        "source": "bridge/npa_ffmpeg_out448_bridge.c",
-        "exports": "bridge/ffmpeg-out448.exports",
+        "source": "bridge/npa_ffmpeg_out_bridge.c",
+        "exports": "bridge/ffmpeg-out.exports",
         "closure": "build/deps/ffmpeg-core-closure.txt",
         "include_root": "build/deps/ffmpeg-core/include",
         "lib_root": "build/deps/ffmpeg-core/lib"
       },
       "domains": [
-        "ffmpeg-hls448",
-        "ffmpeg-spdif448",
-        "ffmpeg-mjpeg448"
+        "ffmpeg-hls",
+        "ffmpeg-spdif",
+        "ffmpeg-mjpeg"
       ],
       "conflicts": [
         "ffmpeg-core",

@@ -137,9 +137,9 @@ MJPEG_FACE = {
 }
 
 FACES = {
-    "ffmpeg-hls448": HLS_FACE,
-    "ffmpeg-spdif448": SPDIF_FACE,
-    "ffmpeg-mjpeg448": MJPEG_FACE,
+    "ffmpeg-hls": HLS_FACE,
+    "ffmpeg-spdif": SPDIF_FACE,
+    "ffmpeg-mjpeg": MJPEG_FACE,
 }
 EXPECTED_SITES = frozenset().union(*(set(sites) for face in FACES.values() for sites in face.values()))
 
@@ -156,9 +156,9 @@ PROBE_FACE_SITES = {0x100A469C0, 0x100A469E0, 0x100A469E8}
 # against the manifest, so a name shared by two domains would be declared twice
 # and that check's expected list would grow past the dylib's exports.
 PREFIX = {
-    "ffmpeg-hls448": "npa_hls_",
-    "ffmpeg-spdif448": "npa_spdif_",
-    "ffmpeg-mjpeg448": "npa_mjpeg_",
+    "ffmpeg-hls": "npa_hls_",
+    "ffmpeg-spdif": "npa_spdif_",
+    "ffmpeg-mjpeg": "npa_mjpeg_",
 }
 
 
@@ -177,9 +177,9 @@ def _dylib(dylib_id):
     return next(d for d in MANIFEST.dylibs if d.id == dylib_id)
 
 
-class Out448ManifestTests(unittest.TestCase):
+class OutManifestTests(unittest.TestCase):
     def setUp(self):
-        self.dylib = _dylib("ffmpeg-out448")
+        self.dylib = _dylib("ffmpeg-out")
         self.domains = {}
 
     def _domain(self, domain_id):
@@ -217,10 +217,10 @@ class Out448ManifestTests(unittest.TestCase):
     def test_no_site_overlaps_the_9_0_2_domains(self):
         """Address-level, and deliberately symbolic-name blind."""
 
-        core902 = _dylib("ffmpeg-core902")
+        modern = _dylib("ffmpeg-modern")
         taken = {
             site
-            for domain in core902.domains
+            for domain in modern.domains
             if domain.id in NINE_O2_DOMAINS
             for api in domain.apis
             for site in api.call_sites

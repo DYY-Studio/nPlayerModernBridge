@@ -2,7 +2,7 @@
 
 Sources come from officially released tarballs (or a pinned commit when
 upstream publishes no release), each verified against the SHA-256 in
-deps/sources.lock.json. Only static archives and headers are produced.
+deps/libass.lock.json. Only static archives and headers are produced.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPS = ROOT / "deps"
-LOCK_PATH = DEPS / "sources.lock.json"
+LOCK_PATH = DEPS / "libass.lock.json"
 CROSS_FILE = DEPS / "ios-arm64.cross"
 NATIVE_FILE = DEPS / "macos-arm64.native"
 BUILD_ROOT = ROOT / "build" / "deps"
@@ -210,11 +210,17 @@ def fetch_source(name: str, lock: dict[str, Any]) -> Path:
 
 
 def extract_source(name: str, lock: dict[str, Any]) -> Path:
-    tree = SOURCE_ROOT / name / "tree"
-    if tree.is_dir():
+    destination = SOURCE_ROOT / name
+    tree = destination / "tree"
+    stamp = destination / ".archive_sha256"
+    expected_sha256 = lock["sources"][name]["archive_sha256"]
+    if (
+        tree.is_dir()
+        and stamp.is_file()
+        and stamp.read_text(encoding="utf-8").strip() == expected_sha256
+    ):
         return tree
     archive = fetch_source(name, lock)
-    destination = SOURCE_ROOT / name
     if destination.exists():
         shutil.rmtree(destination)
     destination.mkdir(parents=True)
@@ -224,6 +230,7 @@ def extract_source(name: str, lock: dict[str, Any]) -> Path:
     if len(children) != 1 or not children[0].is_dir():
         raise ValueError(f"source archive does not contain one directory: {archive.name}")
     children[0].rename(tree)
+    stamp.write_text(expected_sha256 + "\n", encoding="utf-8")
     return tree
 
 

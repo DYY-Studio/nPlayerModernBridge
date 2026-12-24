@@ -17,8 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def lifetime_probe(tmp_path_factory):
     if sys.platform != "darwin" or platform.machine() != "arm64" or not shutil.which("xcrun"):
         pytest.skip("requires Apple arm64 Catalyst host")
-    if not (ROOT / "build/deps/ffmpeg-core902-closure.txt").is_file():
-        pytest.skip("requires the built FFmpeg 9.0.2 dependency closure")
+    if not (ROOT / "build/deps/ffmpeg-modern-closure.txt").is_file():
+        pytest.skip("requires the built FFmpeg 9.0.3 dependency closure")
     directory = tmp_path_factory.mktemp("subdec-lifetime")
     obj = directory / "probe.o"
     dylib = directory / "probe.dylib"
@@ -28,11 +28,11 @@ def lifetime_probe(tmp_path_factory):
     subprocess.run([
         str(compiler), "-target", build_bridge.TARGET, "-isysroot", str(macho.sdk_path()),
         "-O2", "-fvisibility=hidden", "-I" + str(ROOT / "bridge"),
-        "-I" + str(ROOT / "build/deps/ffmpeg-core902/include"),
+        "-I" + str(ROOT / "build/deps/ffmpeg-modern/include"),
         "-c", str(ROOT / "dev/subdec_extradata_probe.c"), "-o", str(obj),
     ], check=True)
-    archives, system = build_bridge.load_closure("ffmpeg-core902")
-    build_bridge.link_dylib(build_bridge.manifest(), "ffmpeg-core902", macho.sdk_path(),
+    archives, system = build_bridge.load_closure("ffmpeg-modern")
+    build_bridge.link_dylib(build_bridge.manifest(), "ffmpeg-modern", macho.sdk_path(),
                            archives, system, output=dylib, export_list=exports,
                            object_file=obj)
     # Only this temporary test dylib changes platform; the shipped build stays iOS.

@@ -21,8 +21,8 @@ import build_deps
 
 
 ROOT = Path(__file__).resolve().parents[1]
-LOCK_PATH = Path(__file__).resolve().parent / "ffmpeg.lock.json"
-SOURCE_NAME = "ffmpeg"
+LOCK_PATH = Path(__file__).resolve().parent / "ffmpeg-util.lock.json"
+SOURCE_NAME = "ffmpeg-util"
 TARGET = build_deps.TARGET
 
 
@@ -34,7 +34,7 @@ def load_lock(path: Path = LOCK_PATH) -> dict[str, Any]:
         raise ValueError("ffmpeg lock target is not iOS 13 arm64")
     sources = data.get("sources")
     if not isinstance(sources, dict) or set(sources) != {SOURCE_NAME}:
-        raise ValueError("ffmpeg lock must declare exactly the ffmpeg source")
+        raise ValueError("ffmpeg-util lock must declare exactly the ffmpeg-util source")
     entry = sources[SOURCE_NAME]
     for field in ("version", "url", "archive_sha256", "archive_name"):
         if field not in entry:
@@ -156,6 +156,10 @@ def build() -> dict[str, Any]:
     lock = load_lock()
     sdk = build_deps.sdk_path()
     source = build_deps.extract_source(SOURCE_NAME, lock)
+    if lock["sources"][SOURCE_NAME]["version"] not in (source / "RELEASE").read_text(
+        encoding="utf-8"
+    ):
+        raise ValueError(f"source tree is not {lock['sources'][SOURCE_NAME]['version']}")
     prefix = ROOT / lock["prefix"]
     if prefix.exists():
         shutil.rmtree(prefix)

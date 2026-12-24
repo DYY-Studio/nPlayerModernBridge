@@ -52,7 +52,7 @@ def _dylib(dylib_id):
 
 class DemuxManifestTests(unittest.TestCase):
     def setUp(self):
-        self.dylib = _dylib("ffmpeg-core902")
+        self.dylib = _dylib("ffmpeg-modern")
         self.domain = next(d for d in self.dylib.domains if d.id == "ffmpeg-demux")
         self.apis = {api.symbol: api for api in self.domain.apis}
 
@@ -97,7 +97,7 @@ class DemuxManifestTests(unittest.TestCase):
                         "without declaring a conflict",
                     )
         self.assertEqual(
-            set(self.dylib.conflicts), {"ffmpeg", "ffmpeg-core", "ffmpeg-full"}
+            set(self.dylib.conflicts), {"ffmpeg-util", "ffmpeg-core", "ffmpeg-full"}
         )
         # the sites this unit takes over from the 4.4.8 core's demux face, except
         # 0x100AB4F7C: the core domain never bound avformat_seek_file, so the

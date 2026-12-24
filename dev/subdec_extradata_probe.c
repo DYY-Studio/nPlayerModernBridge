@@ -1,5 +1,5 @@
 /* Real bridge/FFmpeg lifetime probe; included only in the test dylib. */
-#include "npa_ffmpeg_core902_bridge.c"
+#include "npa_ffmpeg_modern_bridge.c"
 #include <stdio.h>
 #include <malloc/malloc.h>
 

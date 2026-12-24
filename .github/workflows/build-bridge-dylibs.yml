@@ -41,10 +41,10 @@ env:
   ARTIFACTS: |-
     build/LibASSBridge.dylib
     build/LibFFmpegFullBridge.dylib
-    build/LibFFmpegBridge.dylib
+    build/LibFFmpegUtilBridge.dylib
     build/LibFFmpegCoreBridge.dylib
-    build/LibFFmpegCore902Bridge.dylib
-    build/LibFFmpegOut448Bridge.dylib
+    build/LibFFmpegModernBridge.dylib
+    build/LibFFmpegOutBridge.dylib
     build/LibRendererHighBitBridge.dylib
     build/LibRendererPPHDRBridge.dylib
     libkeystone.dylib

@@ -2,17 +2,17 @@
 
 This is the closure that carries `libavformat`, `libavcodec` and `libavutil`
 for the unit that replaces the FFmpeg the app links statically today
-(4.4.5 -> 4.4.8). It is deliberately separate from `deps/build_ffmpeg.py`,
-which builds the 9.0.2 scaler/resampler closure for the other bridge dylib.
+(4.4.5 -> 4.4.9). It is deliberately separate from `deps/build_ffmpeg_util.py`,
+which builds the 9.0.3 scaler/resampler closure for the other bridge dylib.
 
 Three hazards this file exists to prevent:
 
 * the two closures must not share a source tree. `build_deps.extract_source`
   returns an existing `build/deps/sources/<name>/tree` verbatim, so reusing the
-  name `ffmpeg` would silently build 4.4.8 out of a 9.0.2 tree. Each lock
+  name `ffmpeg` would silently build 4.4.9 out of a 9.0.3 tree. Each lock
   therefore names its own FFmpeg source (`ffmpeg-core` in this lock,
-  `ffmpeg-core902` in the 9.0.2 one) and its own dav1d (`dav1d`,
-  `dav1d-core902`); the two helpers below discover both keys from the lock
+  `ffmpeg-modern` in the 9.0.3 one) and its own dav1d (`dav1d`,
+  `dav1d-modern`); the two helpers below discover both keys from the lock
   instead of hardcoding them.
 * a dav1d version change must not leave objects compiled against the previous
   dav1d. `ninja install` keeps the tarball mtimes on `include/dav1d/*`, and those
@@ -59,9 +59,9 @@ def dav1d_source_key(lock: dict[str, Any]) -> str | None:
     """The lock's dav1d source key, if it declares one.
 
     The key is per-lock on purpose: extract_source() hands back an existing
-    build/deps/sources/<key>/tree verbatim, so two closures that need different
-    dav1d releases (the 4.4 core wants 0.9.2 for dav1d_apply_grain, the 9.0.2
-    core wants >= 1.0.0) must not share the key.
+    build/deps/sources/<key>/tree verbatim, so each closure uses its own dav1d
+    source key (`dav1d` / `dav1d-modern`) to keep its extracted source tree
+    separate.
     """
 
     return next(

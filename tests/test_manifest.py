@@ -101,8 +101,8 @@ class ManifestTests(unittest.TestCase):
 
     def test_ffmpeg_units_split_the_legacy_scaler_and_resampler(self):
         swscale, swresample = (
-            self.manifest.units(("ffmpeg",))[0],
-            self.manifest.units(("ffmpeg",))[1],
+            self.manifest.units(("ffmpeg-util",))[0],
+            self.manifest.units(("ffmpeg-util",))[1],
         )
         self.assertEqual((swscale.symbol_count, swscale.call_site_count), (5, 13))
         self.assertEqual((swresample.symbol_count, swresample.call_site_count), (6, 7))
@@ -131,7 +131,7 @@ class ManifestTests(unittest.TestCase):
     def test_ffmpeg_alternatives_conflict(self):
         for combination in (
             ("ffmpeg-full", "ffmpeg-core"),
-            ("libass", "ffmpeg-full", "ffmpeg"),
+            ("libass", "ffmpeg-full", "ffmpeg-util"),
         ):
             with self.subTest(combination=combination):
                 with self.assertRaises(ValueError) as caught:
@@ -142,12 +142,12 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(
             [
                 unit.id
-                for unit in self.manifest.units(("libass", "ffmpeg-core", "ffmpeg"))
+                for unit in self.manifest.units(("libass", "ffmpeg-core", "ffmpeg-util"))
             ],
             [
                 "libass/libass",
-                "ffmpeg/libswscale",
-                "ffmpeg/libswresample",
+                "ffmpeg-util/libswscale",
+                "ffmpeg-util/libswresample",
                 "ffmpeg-core/ffmpeg-core",
             ],
         )
@@ -163,7 +163,7 @@ class ManifestTests(unittest.TestCase):
         self.assertIs(
             full.domains[0], self.manifest.dylib("ffmpeg-core").domains[0]
         )
-        for shared, util in zip(full.domains[1:], self.manifest.dylib("ffmpeg").domains):
+        for shared, util in zip(full.domains[1:], self.manifest.dylib("ffmpeg-util").domains):
             self.assertIs(shared, util)
 
     def test_ffmpeg_full_covers_the_whole_4_4_8_surface(self):
@@ -285,7 +285,7 @@ class ManifestTests(unittest.TestCase):
     def test_font_guards_require_libass(self):
         guards = {0x100A0392C, 0x100ACBC14}
         self.assertEqual({site.site for site in self.libass.extra_sites}, guards)
-        for selection in (("libass",), ("ffmpeg",), ("ffmpeg-full",), ("renderer-highbit",)):
+        for selection in (("libass",), ("ffmpeg-util",), ("ffmpeg-full",), ("renderer-highbit",)):
             with self.subTest(selection=selection):
                 selected = {
                     site.site for site in macho.selected_extra_sites(
@@ -305,24 +305,24 @@ class ManifestTests(unittest.TestCase):
     def test_build_spec_points_at_the_libass_closure(self):
         build = self.libass.build
         self.assertEqual(build.source, "bridge/npa_ass_bridge.c")
-        self.assertEqual(build.exports, "bridge/bridge.exports")
+        self.assertEqual(build.exports, "bridge/libass.exports")
         self.assertEqual(build.closure, "build/deps/libass-closure.txt")
         self.assertEqual(build.include_root, "build/deps/include")
         self.assertEqual(build.lib_root, "build/deps/lib")
 
     def test_build_spec_points_at_the_ffmpeg_closure(self):
-        build = self.manifest.dylib("ffmpeg").build
+        build = self.manifest.dylib("ffmpeg-util").build
         self.assertEqual(build.source, "bridge/npa_ffmpeg_util_bridge.c")
         self.assertEqual(build.exports, "bridge/ffmpeg-util.exports")
-        self.assertEqual(build.closure, "build/deps/ffmpeg-closure.txt")
-        self.assertEqual(build.include_root, "build/deps/ffmpeg/include")
-        self.assertEqual(build.lib_root, "build/deps/ffmpeg/lib")
-        self.assertEqual(self.manifest.dylib("ffmpeg").library_version, "9.0.2")
+        self.assertEqual(build.closure, "build/deps/ffmpeg-util-closure.txt")
+        self.assertEqual(build.include_root, "build/deps/ffmpeg-util/include")
+        self.assertEqual(build.lib_root, "build/deps/ffmpeg-util/lib")
+        self.assertEqual(self.manifest.dylib("ffmpeg-util").library_version, "9.0.3")
         self.assertEqual(
-            self.manifest.dylib("ffmpeg").install_name, "@rpath/LibFFmpegBridge.dylib"
+            self.manifest.dylib("ffmpeg-util").install_name, "@rpath/LibFFmpegUtilBridge.dylib"
         )
-        self.assertIsNone(self.manifest.dylib("ffmpeg").callback)
-        self.assertEqual(self.manifest.dylib("ffmpeg").extra_sites, ())
+        self.assertIsNone(self.manifest.dylib("ffmpeg-util").callback)
+        self.assertEqual(self.manifest.dylib("ffmpeg-util").extra_sites, ())
 
     def test_manifest_declares_the_frozen_abi(self):
         self.assertEqual(self.manifest.app_version, "3.13.0")

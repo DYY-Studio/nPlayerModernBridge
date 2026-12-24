@@ -1,4 +1,4 @@
-# Build the seven bridge dylibs and the host assembler from the pinned sources
+# Build the eight bridge dylibs and the host assembler from the pinned sources
 # in this repository, and publish them together with the reports that verify
 # them, so a release asset set can be rebuilt without a local toolchain.
 #

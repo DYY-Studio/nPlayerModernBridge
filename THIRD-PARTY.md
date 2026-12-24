@@ -1,6 +1,6 @@
 # Third-party notices
 
-The release set contains seven bridge dylibs and a host Keystone assembler.
+The release set contains eight bridge dylibs and a host Keystone assembler.
 The sections below identify the third-party code used by each distributed
 binary. The bridge dependencies are built from pinned sources recorded in
 `deps/libass.lock.json` (libass closure), `deps/ffmpeg-util.lock.json` (9.0.3
@@ -83,7 +83,7 @@ by dav1d. No GPL component is enabled.
 
 | Library | License | Version | Source |
 | --- | --- | --- | --- |
-| FFmpeg (libavformat, libavcodec, libavutil) | LGPL-2.1-or-later | 4.4.9 | https://ffmpeg.org/releases/ |
+| FFmpeg (libavformat, libavcodec, libavutil, libswresample) | LGPL-2.1-or-later | 4.4.9 | https://ffmpeg.org/releases/ |
 | dav1d | BSD-2-Clause | 1.5.4 | https://code.videolan.org/videolan/dav1d |
 
 This output-side bridge is built from the same pinned 4.4.9 closure as
@@ -128,4 +128,4 @@ not redistributed by this project.
 The authoritative license texts are the `COPYING`/`LICENSE` files inside each
 upstream source tree. The versions above are the ones pinned by the dependency
 locks; when a pin changes, this table and the matching `dylibs[].library_version`
-in `manifests/nplayer-3.13.0.json` change in the same commit.
+in `manifests/*.json` change in the same commit.

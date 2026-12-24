@@ -1,230 +1,203 @@
-## Verification status
+# Verification status
 
 > [!Warning]
 > Every result recorded before 2026-09-26 was produced with a dispatch payload
-> that never activated: 
-> 
-> a successful `dladdr` was read as a failure and the
-> basename scan stopped at the first slash, so each unit stayed on the app's own
-> library. Those entries are void; see the `invalidated` section of
-> `dev/acceptance.json`.
+> that never activated: a successful `dladdr` was read as a failure and the
+> basename scan stopped at the first slash, so every unit stayed on the app's
+> own library. Those entries are void; see the `invalidated` section of
+> [`dev/acceptance.json`](../dev/acceptance.json).
 
-The dispatch fix (2026-09-26) makes the resolve block treat a `dladdr` success
-as a success and compare the final path component of `dli_fname`. Both units are
-now verified on a device (iPhone SE 3rd generation, iOS 17.7.2, LiveContainer
-3.7.2): with the fixed payload every unit state word reads `NEW` and the `\kt`
-probe renders libass 0.17 behaviour (`\kt` only exists from 0.17.0), where the
-bundled 0.13.7 ignores it. The standalone bridge smoke app ends with
-`SMOKE: PASS`. `dev/acceptance.json` records the details and `dev/plans/` holds
-the reverse-engineering plan behind the addresses. Rendering differs pixel-wise
-from libass 0.13, which is expected.
+Historical device and PlayCover runtime measurements below were executed on
+**nPlayer 3.13.0** and **nPlayer Plus 3.13.0** against the **FFmpeg 4.4.8 /
+9.0.2** closures in use at the time. The **nPlayer 3.14.0 / 3.14.1** manifests
+and the **FFmpeg 4.4.9 / 9.0.3** point-release bumps have completed local
+closure compilation, full `preflight`, and end-to-end static/packaging checks
+(28 / 44 checks depending on selection), **not** new device or PlayCover
+runtime runs.
 
-The FFmpeg unit needed one more fix before it worked. The app's FFmpeg 4.4
-numbers three `AVPixelFormat` members that 9.0.2 removed, and because they sit
-inside the enum every later value moved, so the scaler read `AV_PIX_FMT_P010LE`
-as `AV_PIX_FMT_GBRAP12LE` and P010/HEVC thumbnails either crashed (iOS) or
-rendered garbage (macOS, lower half green). The swscale shims now translate the
-legacy format before forwarding (commit `05423b2`). On the device P010/HEVC
-thumbnails, playback, H.264/AVC and audio are all normal. HDR tone mapping
-differs slightly, which is expected: the app never calls
-`sws_setColorspaceDetails` and routes its Color Space setting only to the
-display layer, so HDR conversion uses swscale 9.0.2's own defaults instead of
-4.4.5's.
+## Host and module verification matrix
 
-The FFmpeg core needed TLS as well, which the app's FFmpeg gets from OpenSSL.
-Without it an https M3U8 did not play on the default selection at all - no
-duration, no stream data, and the hardware decoder failing over to software -
-while the same stream over http played and an https direct URL played through
-the app's curl stack. The closure is now configured with
-`--enable-securetransport` and the dylib links `Security.framework`
-(`deps/ffmpeg-core.lock.json`), so the unit carries `ff_tls_protocol` and
-`ff_https_protocol`. Apple's TLS is a different implementation than the app's
-OpenSSL, so its behaviour is measured rather than assumed: https HLS now passes
-on the device, and rtmps stays on the same open list as the rest of the matrix.
+### Host builds
 
-For the same input the libass-only patch produces a main whose SHA-256 is
-`09dcc851d8a26fb27a6d7dbc789e3147f146ff4a7e6f1eb6b9df82bf105fd469`, the
-FFmpeg-only patch (`--dylib ffmpeg-util`)
-`c13540cd7e262711ab0d148cba7b51d5b21350f076d56d96427281ba2172dd50` (was
-`56b96f63...` before dylib rename), and the libass+ffmpeg-util selection
-`a1758f797ac1a0db87ec65f3f2069def7be46f5c352639441137748811846ff5` (was
-`9f7acf21...` before dylib rename). The default selection, libass plus the
-whole FFmpeg 4.4.8, is
-`0ab724dc04125b44b69806fb60b30aad240289a59787d2bbe8be4aeaa88d98f4`; the split
-alternative, libass with the 4.4.8 core and the 9.0.2 scaler/resampler, is
-`458c32b0262f97929a6b0f31fe725b8195ed747bf0fad24b241c299850a9bed8` (was
-`3dbcf7de...` before dylib rename), the three-unit artifact the bridge was
-device-accepted on. Every selection carries the manifest's app-level sites (see
-the README), so these anchors moved on 2026-09-28: first when the UPnP site
-started being applied to all of them, and the `--dylib ffmpeg-util` one again
-when the two font guards became app-level, since that is the only selection
-without libass. The artifacts the earlier matrix was accepted on therefore carry
-the previous hashes. Both selections rewrite the same 485 call sites plus the
-two font NOP guards, so they differ only in which dylibs carry the units.
+| Host build | Bundle ID | Static `preflight` & packaging | Device / PlayCover runtime |
+| --- | --- | --- | --- |
+| nPlayer 3.13.0 | `com.newin.nplayer.basic` | Passed (`4.4.8`/`9.0.2` historically; `4.4.9`/`9.0.3` bump) | Verified on device (iPhone SE 3rd Gen, iOS 17.7.2, LiveContainer 3.7.2) and PlayCover with `4.4.8`/`9.0.2` |
+| nPlayer Plus 3.13.0 | `com.newin.nplayer` | Passed (21 checks `libass`-only; 28 checks default) | Default artifact behavioural pass on iPhone SE 3rd Gen, iOS 17.7.2, LiveContainer 3.7.2 (no state-word read) |
+| nPlayer 3.14.0 | `com.newin.nplayer.basic` | Passed (local closure build, full `preflight`, 28/44 static & packaging checks) | Not yet runtime-tested |
+| nPlayer 3.14.1 | `com.newin.nplayer.basic` | Passed (local closure build, full `preflight`, 28/44 static & packaging checks) | Not yet runtime-tested |
 
-As of the font lifecycle fix, the two font NOPs are scoped to
-`libass.extra_sites`. The earlier FFmpeg-only acceptance used global guards;
-current FFmpeg-only artifacts retain the original instructions. The manifest
-selection and Mach-O rewrite tests cover this scope change.
+### Bridge modules
 
-The whole-4.4.8 dylib carries the `ffmpeg-core` code and the scaler/resampler of
-the same closure, so it inherits every core result below; the new part is that
-`sws_*`/`swr_*` now run on 4.4.8 instead of 9.0.2, which is what removes the
-legacy `AVPixelFormat` translation the 9.0.2 shim needed for P010/HEVC. On the
-device that row passes on this dylib - it shows the path needs no translation at
-all, rather than that a translation is correct. The rest of the matrix has not
-been re-run on it.
+| Module | Current version | Historical runtime evidence (3.13.0) | Current `4.4.9` / `9.0.3` status |
+| --- | --- | --- | --- |
+| `libass` | `0.17.5` | Device + PlayCover pass (`NEW`, `\kt`, font guards, A→B→A) | Active default; unchanged upstream version |
+| `ffmpeg-full` | `4.4.9` | Device pass on `4.4.8` (P010/HEVC, HTTPS HLS, AV1, seek, AirPlay; `rtmps`/`rtsp` unavailable) | Closure built, `preflight` + packaging passed; runtime not re-run |
+| `ffmpeg-core` | `4.4.9` | Device pass on `4.4.8` (split selection with `ffmpeg-util` 9.0.2) | Closure built, `preflight` + packaging passed; runtime not re-run |
+| `ffmpeg-util` | `9.0.3` | Device pass on `9.0.2` (with P010 pixel-format translation fix `05423b2`) | Closure built, `preflight` + packaging passed; runtime not re-run |
+| `ffmpeg-modern` | `9.0.3` | Device pass on `9.0.2` (demux, subdecode, codec incl. AC3 fix) | Closure built, `preflight` + packaging passed; runtime not re-run |
+| `ffmpeg-out` | `4.4.9` | Partial on `4.4.8`: `ffmpeg-mjpeg` `NEW`, `ffmpeg-spdif` `NEW`/fallback under flag drive, `ffmpeg-hls` site/build-only (un-drivable in test env) | Closure built, `preflight` + packaging passed; runtime not re-run |
+| `renderer-highbit` | `1.0` | PlayCover pass (Main10 `x420`, planar 10-bit `x422`/`x444`, 12/16-bit `sv22`/`sv44`) | Host tables checked for all 4 manifests; final panel precision / EDR unvalidated |
+| `renderer-pp-hdr` | `1.0` | PlayCover `CAMetalLayer` + 16/16 `x420` + device HDR vs PP-off visual pass | Host tables checked for all 4 manifests; scaling/debanding shaders covered by local probes |
 
-The `ffmpeg-core` unit is live on the same artifacts. Its code paths were
-demonstrably running when they failed - the P010/HEVC crash and the https failure
-above are only reachable inside that unit - and after the two fixes the default
-selection passes https HLS, P010/HEVC on the hardware and the software decode
-path, AV1 software decode through libdav1d, audio, the containers mkv/webm, mp4,
-mpeg, ts and wmv, software decode of mpeg1/vp8/wmv3, continuous playback, seek,
-thumbnails and speed change; the subtitle matrix, with the `\kt` probe, shows the
-libass unit itself live in the same run. SPDIF passthrough, rtmps and rtsp
-cannot be corroborated here - no passthrough-capable output chain and no such
-servers - so they are recorded as unavailable rather than failed or unmeasured;
-the whole-unit fallback is proven (with the selected dylib removed, every unit it
-carries reads `OLD` while the other dylib keeps its own `NEW`), and the mux/encode
-surface does have user entries -
-AirPlay and Chromecast start an HLS transcode/mux session for a local non-mp4
-source, the digital-audio passthrough setting drives the SPDIF muxer, and MJPEG
-cover encoding runs for the browser and info panels - and AirPlay playback passes
-on the device. `dev/acceptance.json` records the artifact and the full list.
+## Regression anchors (`packaged_main_sha256`, nPlayer 3.13.0)
 
-The app-level site is verified as well. The main binary waits 1000 ms in
-`net::`'s UPnP/SSDP discovery loop whenever its `select()` comes back empty, and
-on device that wait lands on the start of playback: a run without the retiming
-stalls about a second (`sleep ms=1000`, `enqueue-gap 1004`, PTS continuous, so
-the queue empties rather than frames being dropped). Retiming `0x100AE3C7C` to
-50 ms removes the stall on the default selection and on the libass-only one
-alike, and a build left at 1000 ms stalls in the same place with the whole
-FFmpeg 4.4.8 payload installed - the stall follows that constant, not the FFmpeg
-version. Measured with VP9 4K60 material.
+IPA zip SHA-256 varies with file timestamps; `packaged_main_sha256` is the
+byte-stable regression anchor for a given input and selection. Every selection
+carries `main_sites` (the UPnP retiming site); `libass.extra_sites` (the two
+font guards) apply only when `libass` is selected.
 
-## 2026-09-27: the decode faces, and the output side at 4.4.8
+| Selection (`--dylib`) | Current `packaged_main_sha256` | Notes / historical values |
+| --- | --- | --- |
+| `libass` | `09dcc851d8a26fb27a6d7dbc789e3147f146ff4a7e6f1eb6b9df82bf105fd469` | Asserted by `tests/test_patch.py`; pre-fix void: `19d34471...` |
+| `ffmpeg-util` | `c13540cd7e262711ab0d148cba7b51d5b21350f076d56d96427281ba2172dd50` | Was `56b96f63...` before dylib rename; retains original font guards |
+| `libass` + `ffmpeg-util` | `a1758f797ac1a0db87ec65f3f2069def7be46f5c352639441137748811846ff5` | Was `9f7acf21...` before dylib rename |
+| `libass` + `ffmpeg-full` *(default)* | `0ab724dc04125b44b69806fb60b30aad240289a59787d2bbe8be4aeaa88d98f4` | Asserted by `tests/test_patch.py`; pre-fix void: `4d7e79ba...` |
+| `libass` + `ffmpeg-core` + `ffmpeg-util` | `458c32b0262f97929a6b0f31fe725b8195ed747bf0fad24b241c299850a9bed8` | Asserted by `tests/test_patch.py`; was `3dbcf7de...` before dylib rename |
+| `libass` + `ffmpeg-modern` | `7dc25fb54d844f446781ffa541c6d4ee6fb715993c0700ed349e7f0436083fb6` | Was `e823aa1a...` before rename; earlier `5a33aa13...` → `b7a8f017...` (AC3 fix) → `e823aa1a...` (app-level sites) |
+| `libass` + `ffmpeg-modern` + `ffmpeg-out` | `52aa495e4b056fc6b65c5e97abbf77708283b720d71ae0b146a7d7ce159497a5` | Was `c0990ab7...` before rename; earlier `4abfb2ae...` |
 
-Two more faces landed on the 9.0.2 core after the demux face, and the output side
-landed beside them on 4.4.8.
+## Module verification notes
 
-- `ffmpeg-subdecode` (subtitle decoding) and `ffmpeg-codec` (playback, probe and
-  poster software decode, 12 APIs over 46 call sites) join `ffmpeg-demux`,
-  `libswscale` and `libswresample` in `LibFFmpegModernBridge.dylib`. Their device
-  rows are the `subtitle-demux-face` / `subtitle-decode` and `ffmpeg-codec`
-  entries in `dev/acceptance.json`.
-- `LibFFmpegOutBridge.dylib` carries the **output** side at 4.4.8 in three
-  units - `ffmpeg-hls`, `ffmpeg-spdif`, `ffmpeg-mjpeg`, 154 call sites
-  over 90 entry points, no translation and no shadow - and is selectable
-  together with the 9.0.2 input side. The two generations coexist in one process:
-  playing an AC3 file and a subtitle sample leaves all six 9.0.2-side units
-  `NEW` with no crash. Its own rows: the user's info-panel/poster row reads
-  `ffmpeg-mjpeg` `NEW`; the SPDIF face reads `NEW` under an in-process drive
-  that raises the app's SPDIF flag (the app enables SPDIF only on an HDMI route,
-  so it never builds `media::SPDIF` here on its own); with the dylib removed the
-  same drive reads `OLD` while the other units keep `NEW`, so the whole-dylib
-  fallback holds. The HLS face is not drivable in this environment - the app
-  traps before `MediaServer::CreateHLSSession` - so it keeps site/build-level
-  evidence only, and the SPDIF muxer output was not byte-asserted.
-- Defect found on the way, in the already accepted `ffmpeg-codec` face rather
-  than in the new unit: playing an AC3 file aborted the app. The
-  AudioToolboxDecoder builder (`sub_100B63FA4`) hands its own 4.4.5
-  `AVCodecParameters` (allocated at `0x100B63FFC`) to a claimed
-  `avcodec_parameters_from_context` site, so the shim found no shadow and aborted
-  by design. Claiming `0x100B63FFC`/`0x100B64020` makes that object the unit's,
-  while the context pair (`0x100B63FF4`/`0x100B63E5C`) and `to_context` stay on
-  4.4.5 and never cross. Device-verified; the same fix is on
-  `feat/ffmpeg-demux-class-a`.
-- Anchors: the 4.4.8 selections and the default are `09dcc851...`,
-  `c13540cd...` (was `56b96f63...`), `a1758f79...` (was `9f7acf21...`),
-  `0ab724dc...`, `458c32b0...` (was `3dbcf7de...`) in the order above; the
-  9.0.2 pair is `7dc25fb5...` (`libass + ffmpeg-modern`, was `e823aa1a...`
-  before dylib rename; earlier 5a33aa13... -> b7a8f017... with the AC3 fix ->
-  e823aa1a... with the app-level sites) and `52aa495e...`
-  (`libass + ffmpeg-modern + ffmpeg-out`, was `c0990ab7...` before dylib rename;
-  earlier 4abfb2ae...).
-- The recipes used for the output side - reading the state words by PID, the
-  SPDIF flag drive, the site-byte payload check, lldb on an abort - are recorded
-  in `notes/playcover-debug-path.md` section 14.
+### Dispatch and whole-unit fallback
 
-## 2026-09-28: high-bit-depth software renderer
+The 2026-09-26 dispatch fix treats a `dladdr` success as a success and compares
+the final path component of `dli_fname`. On device (iPhone SE 3rd generation,
+iOS 17.7.2, LiveContainer 3.7.2), every unit state word reads `2` (`NEW`), and
+removing a bridge dylib switches every unit it carries to `3` (`OLD`) while
+other dylibs keep `NEW`. The standalone smoke app ends with `SMOKE: PASS`.
 
-`renderer-highbit` is optional and independent of the selected FFmpeg bridge.
-The installed PlayCover artifact loaded the expected renderer UUID, and runtime
-probes observed the renderer return and enqueue the following Core Video formats:
+### `libass` and font lifecycle guards
 
-| software frame | output |
-|---|---|
+On device, the `\kt` probe renders libass 0.17 behaviour (`\kt` was added in
+0.17.0; bundled 0.13.7 ignores it). Pixel differences from 0.13 are expected.
+Initial font caching dropped from about 1.3 s to 12 ms in our PlayCover test
+with 95 bundled fonts.
+
+The two font guards belong to `libass.extra_sites`, so only selections with
+`libass` convert them to NOPs; FFmpeg-only artifacts retain the original
+instructions. See [Libass-fonts.md](Libass-fonts.md) for `libass-patch` vs
+`bridge-isolation` validation (same-family A→B→A replacement and track-switch
+tests).
+
+### `ffmpeg-core`, `ffmpeg-full`, and `ffmpeg-out` (4.4.x)
+
+- **TLS via SecureTransport**: the app's own FFmpeg links OpenSSL. Without TLS,
+  HTTPS M3U8 HLS failed completely on the default selection (no duration, no
+  stream data, hardware decode falling over to software), whereas HTTP HLS and
+  HTTPS direct URLs (handled by curl) worked. Enabling
+  `--enable-securetransport` and linking `Security.framework`
+  (`deps/ffmpeg-core.lock.json`) provides `ff_tls_protocol` and
+  `ff_https_protocol`; HTTPS HLS passes on device (see also
+  [`dev/ffmpeg-core-enable-set.md`](../dev/ffmpeg-core-enable-set.md)).
+- **4.4.8 device matrix (`ffmpeg-core` / `ffmpeg-full`)**: P010/HEVC (hardware
+  and software), AV1 software decode via libdav1d, audio, `mkv`/`webm`/`mp4`/
+  `mpeg`/`ts`/`wmv` containers, `mpeg1`/`vp8`/`wmv3` software decode,
+  continuous playback, seek, thumbnails, speed change, and AirPlay playback all
+  passed on `4.4.8`. Because `ffmpeg-full` runs `sws_*`/`swr_*` on 4.4.x, P010
+  scaling requires no enum translation. SPDIF passthrough, `rtmps`, and `rtsp`
+  could not be corroborated (no passthrough output chain or test servers) and
+  are recorded as unavailable.
+- **UPnP/SSDP retiming (`main_sites`)**: without retiming, empty `select()`
+  retries in the discovery loop stalled playback start by ~1 s on VP9 4K60
+  (`sleep ms=1000`, `enqueue-gap 1004`, PTS continuous). Retiming `0x100AE3C7C`
+  (3.13.0) from `1000` ms to `50` ms removes the stall on both the default and
+  `libass`-only selections; leaving the constant at `1000` reproduces the stall
+  even with `ffmpeg-full` installed.
+- **`ffmpeg-out` (4.4.8 runtime pass, 90 APIs / 154 call sites)**: carries
+  `ffmpeg-hls`, `ffmpeg-spdif`, and `ffmpeg-mjpeg` with no shadow translation
+  and coexists in-process with the 9.0.2 input side (`ffmpeg-modern` + AC3 +
+  subtitle left all six 9.0.2-side units `NEW` without crash). Info-panel poster
+  generation read `ffmpeg-mjpeg` `NEW`; an in-process drive raising the SPDIF
+  flag read `ffmpeg-spdif` `NEW` (and `OLD` with the dylib removed, without
+  byte-asserting muxer output). `ffmpeg-hls` could not be driven in that
+  environment (the app trapped before `MediaServer::CreateHLSSession`) and holds
+  site/build-level evidence only.
+
+### `ffmpeg-util` and `ffmpeg-modern` (9.0.x)
+
+- **P010 `AVPixelFormat` translation (`ffmpeg-util` / `ffmpeg-modern`)**:
+  FFmpeg 4.4 numbers three `AVPixelFormat` entries removed in 9.0.2, shifting
+  `AV_PIX_FMT_P010LE` onto `AV_PIX_FMT_GBRAP12LE` and causing P010/HEVC
+  thumbnails to crash on iOS or render green/corrupted on macOS. Translating
+  legacy format values in the swscale shims (commit `05423b2`) resolved this;
+  P010/HEVC thumbnails, playback, H.264/AVC, and audio passed on device with
+  expected minor HDR tone-mapping differences (the app never calls
+  `sws_setColorspaceDetails`).
+- **Decode faces (`ffmpeg-modern`, 2026-09-27 on 9.0.2)**: `ffmpeg-subdecode`
+  (10 APIs / 16 call sites) and `ffmpeg-codec` (12 APIs / 46 call sites) joined
+  `ffmpeg-demux`, `libswscale`, and `libswresample`. During testing, AC3
+  playback aborted because `AudioToolboxDecoder`'s builder (`sub_100B63FA4`)
+  passed a 4.4.5 `AVCodecParameters` allocated at `0x100B63FFC` into a claimed
+  `avcodec_parameters_from_context` site. Claiming `0x100B63FFC`/`0x100B64020`
+  (while keeping the context pair `0x100B63FF4`/`0x100B63E5C` and `to_context`
+  on 4.4.5) fixed the abort and passed on device. Details live in
+  [`dev/acceptance.json`](../dev/acceptance.json).
+
+### `renderer-highbit`
+
+Tested under PlayCover against the Main10 software-decode fixture and planar
+10/12/16-bit samples. Both the embedded v3 build (UUID
+`747CE7F4-08B2-31BA-B919-9DCF5912E102`) and the separated modular
+`LibRendererHighBitBridge.dylib` (UUID `D43CDF44-C1E5-3C91-8922-6E0C90B3470C`)
+produced `x420` (`0x78343230`) for 24/24 observed Main10 enqueues.
+
+| Software frame | Output Core Video format |
+| --- | --- |
 | P010 / planar 10-bit 4:2:0 | `x420` |
 | planar 10-bit 4:2:2 / 4:4:4 | `x422` / `x444` |
 | planar 12-bit or 16-bit 4:2:0 / 4:2:2 | `sv22` |
 | planar 12-bit or 16-bit 4:4:4 | `sv44` |
 
-Every tested sample reached `readyForDisplay=true`, display-layer status
-`Rendering`, and `error=null`; the user reported normal playback. The 4:2:0
-12-bit/16-bit paths deliberately duplicate chroma rows when converting to the
-4:2:2 `sv22` layout. Unit tests cover those sample values and the full-range to
-video-range conversion. These observations establish the software frame to
-display-layer path, not the final panel precision or EDR output.
+Every tested sample reached `readyForDisplay=true`, status `1` (`Rendering`),
+and `error=null`, with normal playback reported by the user. Unit tests cover
+chroma-row duplication for 12/16-bit 4:2:0 → `sv22` and full-to-video-range
+scaling. Final panel precision and EDR output were not validated.
 
-## 2026-10-01: nPlayer Plus
+### `renderer-pp-hdr`
 
-The Plus build (`com.newin.nplayer`, 3.13.0) is the same app lineage as the
-standard build - identical ObjC class set, the standard string table is a
-subset - but a different compilation: only about 23% of functions are
-byte-identical and function order differs, so the addresses cannot be
-transplanted. `dev/tools/map_plus.py` re-derives the table from the two
-executables into `manifests/nplayer-plus-3.13.0.json` (pin
-`9f3f873f...d66395f`); every mapped site is checked with the same rule
-`preflight` applies.
-
-Static: `preflight` passes on the Plus executable for the default selection and
-for every single-dylib selection. End-to-end on a Plus IPA, `npa-patch`
-publishes and re-verifies an artifact - libass-only passes 21 checks and the
-default (libass + ffmpeg-full) passes 28.
-
-The default Plus artifact was then device-tested (iPhone SE 3rd Gen, iOS 17.7.2,
-LiveContainer 3.7.2): the `\kt` probe and the faster first font load confirm
-libass 0.17.5, the Guard Patch is confirmed (attached fonts re-register across
-sequential playback), and SRT, embedded ASS, Matroska embedded fonts, continuous
-playback and seek pass with no crash. This is behavioural evidence - no unit
-state word was read for the Plus run - so it records that the artifact works,
-not which unit served it. `dev/acceptance.json` holds the entry
-(`nplayer-plus`).
-
-## 2026-10-22: Post Processing high-bit-depth and HDR output
-
-`renderer-pp-hdr` is the high-bit-depth and HDR output fix for the Post
-Processing branch. It is optional and only applies while the app's Post
-Processing is enabled; with it off the app renders through
-`AVSampleBufferRenderer` and the dylib is never called. It moves the Metal path
-from `BGRA8Unorm` to `RGBA16Float` and hands linear light to CoreAnimation
-instead of tone-mapping HDR to SDR.
-
-Measured on the installed artifact under PlayCover on macOS with the hook-free
+Measured on the installed 3.13.0 artifact under PlayCover using the hook-free
 reader `nPlayerFridaHook/probe-renderer-pp-hdr.py`:
 
-| state | `CAMetalLayer` reading |
-|---|---|
-| before playback | `pixelFormat=115`, `ExtendedLinearSRGB`, `wantsEDR=false`, no metadata |
+| State | `CAMetalLayer` reading |
+| --- | --- |
+| Before playback | `pixelFormat=115`, `ExtendedLinearSRGB`, `wantsEDR=false`, no metadata |
 | Sol Levante (PQ / BT.2020) | `pixelFormat=115`, `ExtendedLinearITUR_2020`, `wantsEDR=true`, `CAEDRMetadata` |
 | `sample-20s-contained.mkv` (SDR) | `pixelFormat=115`, `ExtendedLinearSRGB`, `wantsEDR=true`, no metadata |
 
-The layer change only happens when the shader rewrite succeeded, so the reading
-proves both halves ran. `nPlayerFridaHook/probe-10bit-output.py` reported 16/16
-decoded frames as `x420` (`0x78343230`) with no null buffers, so VideoToolbox
-accepts the widened request and the software decoder is not used. No
-`[npa-pp-hdr]` log line appeared, which is the only thing the bridge prints when
-it gives up.
+`nPlayerFridaHook/probe-10bit-output.py` recorded 16/16 decoded frames as
+`x420` (`0x78343230`) with no null buffers and no `[npa-pp-hdr]` fallback log
+lines. On a real device, with Post Processing enabled, the unpatched app
+renders HDR dim while this artifact matches the PP-disabled appearance; playing
+PQ then SDR in one session leaves no stale EDR metadata. See the
+`renderer-pp-hdr` entry in [`dev/acceptance.json`](../dev/acceptance.json).
 
-On a real device the user confirmed the point of the change: with Post
-Processing enabled the unpatched app renders HDR clips dim, while this artifact
-matches the PP-disabled appearance. Playing a PQ clip and then an SDR clip in
-one session leaves the SDR clip on the SDR-linear branch with no stale metadata.
+> [!Note]
+> **Frida probe hazard:** do not `Interceptor.attach` `renderer-pp-hdr`
+> exports. The bridge locates its original target via
+> `__builtin_return_address(0)` (`x30`); a Frida trampoline replaces `x30`,
+> causing the `__npa_renderer` lookup to fail, return `nil`, and abort the host
+> in `MTLReportFailure`.
 
-One probe hazard is worth recording: do not `Interceptor.attach` the bridge
-export. The bridge finds its own original through
-`__builtin_return_address(0)` (`x30`), and a Frida attach replaces `x30` with a
-trampoline address, so the frozen-table lookup fails, the export returns nil and
-the host aborts in `MTLReportFailure`. This is a property of the probe, not of
-the bridge. `dev/acceptance.json` holds the entry (`renderer-pp-hdr`).
+### nPlayer Plus 3.13.0
+
+`manifests/nplayer-plus-3.13.0.json` (pin `9f3f873f...8d66395f`) is re-derived
+from the standard 3.13.0 binary using `dev/tools/map_plus.py` (~23% of
+functions byte-identical, reordered layout). `preflight` passes for the default
+and every single-dylib selection; end-to-end `npa-patch` passes 21 checks
+(`libass`-only) and 28 checks (default `libass` + `ffmpeg-full`).
+
+The default Plus artifact was device-tested (iPhone SE 3rd Gen, iOS 17.7.2,
+LiveContainer 3.7.2): `\kt`, faster initial font loading, font-guard
+re-registration across sequential playback, SRT, embedded ASS, Matroska
+embedded fonts, continuous playback, and seek all passed with no crash. No unit
+state words were read for Plus, so this is behavioural evidence
+(`dev/acceptance.json`, `nplayer-plus`).
+
+### nPlayer 3.14.0 and 3.14.1
+
+`manifests/nplayer-3.14.0.json` (pin `af1daa30...3f9560f8`) and
+`manifests/nplayer-3.14.1.json` (pin `367a6964...64a0276f`) add host mappings
+plus `LC_DYLD_CHAINED_FIXUPS` binding compatibility (`npabridge/macho.py`).
+Local closure compilation, full `preflight`, and end-to-end 28/44 static and
+packaging checks passed. Neither build has been runtime-tested on a device or
+PlayCover yet.

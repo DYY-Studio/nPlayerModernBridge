@@ -1,10 +1,10 @@
 # nPlayer iOS Modern Bridge
 
-**Better ASS/SSA subtitles and faster font loading for nPlayer 3.13.0.**
+**Updated ASS/SSA subtitles, faster font loading, and modern FFmpeg/renderer bridges for nPlayer 3.13.0–3.14.1 and nPlayer Plus 3.13.0.**
 
-Patch your own nPlayer IPA on macOS, Linux or Windows, then install it on iOS
+Patch your own nPlayer IPA on macOS, Linux, or Windows, then install it on iOS
 with your usual sideloading tool or
-[LiveContainer](https://github.com/LiveContainer/LiveContainer). 
+[LiveContainer](https://github.com/LiveContainer/LiveContainer).
 
 No jailbreak or JIT is required.
 
@@ -17,14 +17,15 @@ No jailbreak or JIT is required.
 
 - Faster initial subtitle font loading: about **1.3 seconds → 12 ms** in our
   PlayCover test with 95 bundled fonts.
-- Updated ASS/SSA rendering, including newer subtitle features such as `\kt`.
-- Attached subtitle fonts work when playing several videos in sequence.
-- No more stuck / frames-skipping when play High-Resolution movie.
+- Updated ASS/SSA rendering via libass 0.17.5, including newer features such as `\kt`.
+- Attached subtitle fonts reload properly when playing several videos in sequence.
+- Eliminates the ~1 second UPnP/SSDP start-of-playback stall when playing high-resolution video.
 
-The default includes the subtitle improvements and FFmpeg 4.4.9. 
+The default selection installs `libass` (0.17.5) and `ffmpeg-full` (4.4.9).
 
-Experimental FFmpeg 9.0.3 and high-bit-depth software decoding options are available in the
-[advanced options](#advanced-options).
+Optional FFmpeg 9.0.3, high-bit-depth software decoding, and Post Processing
+Metal HDR/scaling/debanding modules are available under
+[Advanced options](#advanced-options).
 
 <details>
 <summary><strong>Demos</strong></summary>
@@ -37,7 +38,7 @@ Experimental FFmpeg 9.0.3 and high-bit-depth software decoding options are avail
   <tr>
     <td>Init Caching</td>
     <td><img src="https://github.com/user-attachments/assets/185805ba-b566-4197-97aa-c6e876124cf3" width="100%" alt="Slow init caching in origin nPlayer"/></td>
-    <td><img width="100%" src="https://github.com/user-attachments/assets/7cbf0043-a477-44e8-8b16-44fe76bae594" alt="Much faster then origin"/></td>
+    <td><img width="100%" src="https://github.com/user-attachments/assets/7cbf0043-a477-44e8-8b16-44fe76bae594" alt="Much faster than origin"/></td>
   </tr>
 </table>
 
@@ -46,19 +47,22 @@ Experimental FFmpeg 9.0.3 and high-bit-depth software decoding options are avail
 
 ## Supported app
 
-* **nPlayer 3.13.0** (com.newin.nplayer.basic)
-* **nPlayer Plus 3.13.0** (com.newin.nplayer)
-  
-Other versions and nPlayer Lite are unsupported. 
+- **nPlayer 3.13.0 / 3.14.0 / 3.14.1** (`com.newin.nplayer.basic`)
+- **nPlayer Plus 3.13.0** (`com.newin.nplayer`)
 
-You need a clean, **decrypted IPA of your own licensed copy**. 
+Other versions and nPlayer Lite are unsupported. Device and PlayCover runtime
+acceptance was recorded on 3.13.0 and Plus 3.13.0 (against the 4.4.8 / 9.0.2
+closures at the time); 3.14.0, 3.14.1, and the FFmpeg 4.4.9 / 9.0.3 bumps have
+been verified through closure builds, `preflight`, and end-to-end static and
+packaging checks. See [Verification status](docs/Verification.md) for details.
 
-`npa-patch` detects IPA by matching manifest from
-the decrypted executable's identity pin. You don't need to select manually.
+You need a clean, **decrypted IPA of your own licensed copy**.
 
-An IPA downloaded
-directly from the App Store is encrypted and cannot be patched. This project
-provides neither the IPA nor a decryption tool.
+`npa-patch` detects the host build automatically by matching the decrypted
+executable's normalized identity pin against `manifests/*.json`.
+
+An IPA downloaded directly from the App Store is encrypted and cannot be
+patched. This project provides neither the IPA nor a decryption tool.
 
 ## Get started
 
@@ -71,30 +75,30 @@ git clone https://github.com/DYY-Studio/nPlayerModernBridge.git
 cd nPlayerModernBridge
 ```
 
-Install Python 3.11–3.14, [uv](https://docs.astral.sh/uv/) and `ldid`.
+Install Python 3.11–3.14, [uv](https://docs.astral.sh/uv/), and `ldid`.
 
-
-On macOS, install ldid with `brew install ldid`. 
+On macOS, install `ldid` with `brew install ldid`.
 
 On Linux, use a
 [Procursus binary](https://github.com/ProcursusTeam/ldid/releases) or build it.
 
 [Windows setup](#windows-setup) is described below.
-Xcode and the iOS SDK are not needed to use prebuilt files.
+Xcode and the iOS SDK are not needed to use prebuilt release files.
 
 ### 2. Add the release files
 
-From the [matching release](https://github.com/DYY-Studio/nPlayerLibassBridge/releases),
-put these files in the repository root:
+From the [matching release](https://github.com/DYY-Studio/nPlayerModernBridge/releases),
+place these files in the repository root:
 
 | File | Needed for |
 | --- | --- |
-| `LibASSBridge.dylib` | Subtitle improvements |
-| `LibFFmpegFullBridge.dylib` | Default media processing |
+| `LibASSBridge.dylib` | Subtitle improvements (default) |
+| `LibFFmpegFullBridge.dylib` | Default FFmpeg 4.4.9 media processing |
 | `libkeystone.dylib` / `libkeystone.so` / `keystone.dll` | macOS / Linux / Windows patching tool |
 
 On Windows, also place `ldid.exe` in the repository root or on `PATH`.
-Use files from the same release.
+Use files from the same release. For optional modules, download the matching
+`Lib*Bridge.dylib` listed in the [module quick reference](#bridge-modules).
 
 ### 3. Patch your IPA
 
@@ -105,22 +109,23 @@ uv run npa-patch "/path/to/nPlayer_3.13.0.ipa"
 ```
 
 For Windows paths and optional features, see [Windows setup](#windows-setup)
-and [advanced options](#advanced-options).
+and [Advanced options](#advanced-options).
 
 ### 4. Install the output
 
-The patched IPA is written next to the input. With the default features, its
+The patched IPA is written next to the input. With the default selection, its
 name ends in `-libass_0.17.5-ffmpeg-full_4.4.9.ipa`.
 Install it with your usual sideloading tool or LiveContainer.
 
 ## Documentation
 
-- [Verification status](docs/Verification.md): tested combinations and results.
-- [Developer guide](dev/README.md): building and validating from source.
-- [Internals](docs/Internals.md): library replacements and patch implementation.
+- [Internals](docs/Internals.md): bridge architecture, unit boundaries, manifest identity pins, and renderer details.
+- [Verification status](docs/Verification.md): host/module matrix, regression anchors, and runtime vs static verification records.
+- [Directory font lifecycle](docs/Libass-fonts.md): `libass-patch` vs `bridge-isolation` build modes.
+- [Developer guide](dev/README.md): building closures and bridge dylibs from source, running acceptance, and release checklist.
 
-This is an experimental, AI-assisted project. See the verification status for
-what has been tested.
+This is an experimental, AI-assisted project. See
+[Verification status](docs/Verification.md) for what has been verified.
 
 ## Windows setup
 
@@ -144,79 +149,86 @@ place it elsewhere and add that directory to `PATH`.
 
 ## Advanced options
 
-The default combines `libass` and `ffmpeg-full`. `--dylib` replaces that default,
-so list every feature you want. 
+The default combines `libass` and `ffmpeg-full`. Passing `--dylib` replaces
+that default, so list every module you want.
 
-Experimental `renderer-highbit` output applies
-to software decoding and is disabled by default. Experimental `renderer-pp-hdr`
-is the high-bit-depth and HDR output fix for the Post Processing Metal path: it
-only applies while the app's Post Processing is enabled and needs iOS 16 or
-later for extended-range output; it is also disabled by default. With the
-companion UI it can also replace the renderer's bilinear scaling with a
-selectable kernel (Catmull-Rom, Mitchell, Keys, Lanczos2/3, B-Spline).
+### Bridge modules
 
-For higher ASS/SSA animation frame rates, **[nPlayerEnhance](https://github.com/DYY-Studio/nPlayerEnhance)** can be used
+| `--dylib` ID | File | Version | Selection | Role | Mutually exclusive with |
+| --- | --- | --- | --- | --- | --- |
+| `libass` | `LibASSBridge.dylib` | `0.17.5` | Default | ASS/SSA subtitles and font-guard NOPs | — |
+| `ffmpeg-full` | `LibFFmpegFullBridge.dylib` | `4.4.9` | Default | Complete FFmpeg 4.4.9 (`core`, `swscale`, `swresample`) | `ffmpeg-util`, `ffmpeg-core`, `ffmpeg-modern`, `ffmpeg-out` |
+| `ffmpeg-core` | `LibFFmpegCoreBridge.dylib` | `4.4.9` | Optional | FFmpeg 4.4.9 core only (pair with `ffmpeg-util`) | `ffmpeg-full`, `ffmpeg-modern`, `ffmpeg-out` |
+| `ffmpeg-util` | `LibFFmpegUtilBridge.dylib` | `9.0.3` | Optional | FFmpeg 9.0.3 scaler & resampler (pair with `ffmpeg-core`) | `ffmpeg-full`, `ffmpeg-modern` |
+| `ffmpeg-modern` | `LibFFmpegModernBridge.dylib` | `9.0.3` | Optional | FFmpeg 9.0.3 input side (demux, subtitle/playback/probe decode, scaler, resampler) | `ffmpeg-util`, `ffmpeg-core`, `ffmpeg-full` |
+| `ffmpeg-out` | `LibFFmpegOutBridge.dylib` | `4.4.9` | Optional | FFmpeg 4.4.9 output side (HLS, SPDIF, MJPEG; pair with `ffmpeg-modern`) | `ffmpeg-core`, `ffmpeg-full` |
+| `renderer-highbit` | `LibRendererHighBitBridge.dylib` | `1.0` | Opt-in | Software-decode 10/12/16-bit frame conversion (`x420`/`x422`/`x444`/`sv22`/`sv44`) | — |
+| `renderer-pp-hdr` | `LibRendererPPHDRBridge.dylib` | `1.0` | Opt-in | Post Processing Metal `RGBA16Float` HDR output, selectable scaling kernels, and Debanding | — |
+
+Experimental `renderer-highbit` applies only to software decoding and is
+disabled by default. Experimental `renderer-pp-hdr` targets the Post Processing
+Metal path: it only runs while Post Processing is enabled in nPlayer and
+requires iOS 16 or later for extended-range (`CAEDRMetadata`) HDR output. With
+the companion preference UI it supports selectable scaling kernels
+(`Catmull-Rom`, `Mitchell`, `Keys`, `Lanczos2/3`, `B-Spline`, `Spline36/64`),
+anti-aliasing/anti-ringing controls, and optional **Debanding** (off by default).
+
+For higher ASS/SSA animation frame rates,
+**[nPlayerEnhance](https://github.com/DYY-Studio/nPlayerEnhance)** can be used
 alongside this project.
 
-- `-o/--output <path>` chooses the output IPA path.
-- `--dylib <id>` (repeatable, default: `libass` and `ffmpeg-full`)
-- `--dylibs-dir <dir>` (default: the working
-  directory; each dylib is looked up as `<dir>/<basename>`).
-- `--manifests <dir>` selects the manifest directory (default: `manifests/`).
-- `--quiet` suppresses the progress lines written to stderr (the JSON summary
-  on stdout is unaffected).
+### CLI flags
 
-The command prints a JSON summary with the input hash, output hashes, one hash
-per shipped dylib, and the number of verification checks that passed. While it
-runs, numbered stage progress goes to stderr, so stdout stays clean for the
-JSON; pass `--quiet` to silence it.
+- `-o/--output <path>`: output IPA path.
+- `--dylib <id>`: repeatable module ID (default: `libass` and `ffmpeg-full`).
+- `--dylibs-dir <dir>`: directory containing `<basename>` files (default: working directory).
+- `--manifests <dir>`: manifest directory (default: `manifests/`).
+- `--quiet`: suppress numbered progress lines on stderr (JSON summary on stdout is unaffected).
 
-Select exactly what you want:
+The command prints a JSON summary containing the input hash, output hashes,
+one hash per shipped dylib, and the number of verification checks that passed.
+
+### Examples
 
 ```sh
-uv run npa-patch --dylib libass "/path/to/nPlayer_3.13.0.ipa"   # subtitles only, minimal and most benifited
-# subtitles plus the whole FFmpeg 4.4.9 (the default):
+# Subtitles only (minimal footprint):
+uv run npa-patch --dylib libass "/path/to/nPlayer_3.13.0.ipa"
+# Subtitles plus the whole FFmpeg 4.4.9 (the default):
 uv run npa-patch --dylib libass --dylib ffmpeg-full "/path/to/nPlayer_3.13.0.ipa"
-# subtitles plus the 4.4.9 core with the 9.0.3 scaler/resampler instead:
+# Subtitles plus the 4.4.9 core with the 9.0.3 scaler/resampler:
 uv run npa-patch --dylib libass --dylib ffmpeg-util --dylib ffmpeg-core "/path/to/nPlayer_3.13.0.ipa"
-# subtitles plus the 9.0.3 input side with the output side at 4.4.9:
+# Subtitles plus the 9.0.3 input side and the 4.4.9 output side:
 uv run npa-patch --dylib libass --dylib ffmpeg-modern --dylib ffmpeg-out "/path/to/nPlayer_3.13.0.ipa"
-# add the standalone high-bit-depth renderer to a selection:
+# Add the standalone high-bit-depth software renderer:
 uv run npa-patch --dylib libass --dylib ffmpeg-full --dylib renderer-highbit "/path/to/nPlayer_3.13.0.ipa"
-# add the Post Processing high-bit-depth and HDR output fix (needs PP enabled):
+# Add the Post Processing Metal HDR/scaling/debanding bridge (needs PP enabled):
 uv run npa-patch --dylib libass --dylib ffmpeg-full --dylib renderer-pp-hdr "/path/to/nPlayer_3.13.0.ipa"
 ```
 
-Be careful that the names are little tricky. Please check [Internals](docs/Internals.md) for more details.
-
-Overlapping FFmpeg selections cannot be combined:
-the 4.4.9 core and the 9.0.3 core are exclusive, and `ffmpeg-out` is refused
-next to `ffmpeg-core`/`ffmpeg-full`. 
-
-These combinations are rejected before
-writing an IPA. Missing or mismatched release files stop the patching process.
+Overlapping FFmpeg selections are rejected before writing an IPA (see the
+mutual-exclusion column above and [Internals](docs/Internals.md)). Missing or
+mismatched release files stop the patching process.
 
 ## Troubleshooting
 
 | Message | Cause | Fix |
 | --- | --- | --- |
 | `still FairPlay-encrypted` | the IPA comes straight from the App Store | provide a decrypted dump of your own purchase |
-| `no manifest matches this main executable` | unsupported, already-patched or modified input IPA | use a supported, clean decrypted dump |
+| `no manifest matches this main executable` | unsupported, already-patched, or modified input IPA | use a supported, clean decrypted dump |
 | `bridge.exports` / `bridge.install_name` failed | wrong or stale dylib | use the dylib from the matching release |
 | `bridge dylib for <id> is missing` | the selected dylib is not in `--dylibs-dir` | copy it there or point `--dylibs-dir` at it |
-| `unknown dylib ids: <id>` | typo in `--dylib` | use a feature ID from the examples above |
-| `conflicting dylib selection: ...` | `ffmpeg-full` was combined with `ffmpeg-util`/`ffmpeg-core`, or `ffmpeg-out` with `ffmpeg-core`/`ffmpeg-full` | pick one core selection; `ffmpeg-out` pairs with `ffmpeg-modern` |
-| `ldid is required to assemble the IPA` | ldid is unavailable | use Homebrew on macOS, a prebuilt Linux binary, or copy the Procursus Windows x86_64 release to the repository root as `ldid.exe` (with `PATH` as a fallback) |
-| `host assembler library is missing: ...keystone.dll` | the Windows assembler is not at the repository root | copy `keystone.dll` from the official Keystone 0.9.2 Windows release directly to the checkout root |
-| `WinError 193` or a DLL load failure mentioning `keystone.dll` | the DLL has the wrong architecture or a runtime dependency is unavailable | use the official 64-bit Windows Keystone 0.9.2 DLL and install its required Microsoft runtime |
+| `unknown dylib ids: <id>` | typo in `--dylib` | use an ID from the [module table](#bridge-modules) |
+| `conflicting dylib selection: ...` | incompatible FFmpeg modules combined | pick one core selection; pair `ffmpeg-util` with `ffmpeg-core` and `ffmpeg-out` with `ffmpeg-modern` |
+| `ldid is required to assemble the IPA` | `ldid` is unavailable | use Homebrew on macOS, a prebuilt Linux binary, or copy `ldid.exe` to the repository root (or `PATH`) on Windows |
+| `host assembler library is missing: ...keystone.dll` | the Windows assembler is not at the repository root | copy `keystone.dll` from the official Keystone 0.9.2 Windows release to the checkout root |
+| `WinError 193` or a DLL load failure mentioning `keystone.dll` | wrong DLL architecture or missing runtime dependency | use the official 64-bit Windows Keystone 0.9.2 DLL and install its required Microsoft runtime |
 | `host assembler library is missing` | the macOS/Linux assembler is not in the checkout | run `make bootstrap`, or use the matching release asset |
 
 ## License
 
-The toolchain is [MIT licensed](LICENSE). 
+The toolchain is [MIT licensed](LICENSE).
 
-Bundled library licenses are listed in
-[THIRD-PARTY.md](THIRD-PARTY.md). 
+Bundled library licenses are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
 
-This project is independent of the nPlayer
-authors; patch only your own licensed copy.
+This project is independent of the nPlayer authors; patch only your own
+licensed copy.

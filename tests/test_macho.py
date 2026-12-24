@@ -102,7 +102,14 @@ class MachOTests(unittest.TestCase):
         self.assertEqual(self.phase_b_report["patched_call_sites"], 485)
         self.assertEqual(
             self.phase_b_report["extra_sites"],
-            [0x100A0392C, 0x100ACBC14, 0x100AE3C7C, 0x100AEE024],
+            [
+                0x100A0392C,
+                0x100A778C8,
+                0x100ACBC14,
+                0x100AD5C34,
+                0x100AE3C7C,
+                0x100AEE024,
+            ],
         )
         before = parse(self.layout)
         after = parse(self.patched)
@@ -121,7 +128,7 @@ class MachOTests(unittest.TestCase):
                 )
             else:
                 self.assertEqual(old, new_sections[name], name)
-        self.assertEqual(changed, 489)
+        self.assertEqual(changed, 491)
 
     def test_phase_b_writes_the_assembled_payload(self):
         layout = parse(self.layout)

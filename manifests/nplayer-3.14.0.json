@@ -35,6 +35,16 @@
       "site": "0x100AFBD68",
       "expected": "0x52842029",
       "replacement": "0x52846029"
+    },
+    {
+      "site": "0x100A860BC",
+      "expected": "0xAA1A03E3",
+      "replacement": "0xAA1903E3"
+    },
+    {
+      "site": "0x100AE3594",
+      "expected": "0x52800015",
+      "replacement": "0x1400000D"
     }
   ],
   "default_dylibs": [

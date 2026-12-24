@@ -21,6 +21,7 @@ No jailbreak or JIT is required.
 - Attached subtitle fonts reload properly when playing several videos in sequence.
 - Eliminates the ~1 second UPnP/SSDP start-of-playback stall when playing high-resolution video.
 - Enables container-embedded WebVTT subtitle tracks (e.g., MKV/WebM/MP4) by updating the host demuxer's subtitle allowlist.
+- Fixes encrypted archive password double percent-encoding and RAR extraction cancel false `"No error"` alerts.
 
 The default selection installs `libass` (0.17.5) and `ffmpeg-full` (4.4.9).
 

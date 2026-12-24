@@ -60,12 +60,12 @@ inputs, and any other byte change fail explicitly with no fallback.
 Four host manifests are currently supported (listed in `HOST_MANIFESTS` in
 `npabridge/renderer_bindings.py`):
 
-| Manifest | App / bundle | `main_pin_sha256` | `main_sites` (UPnP / WebVTT) |
+| Manifest | App / bundle | `main_pin_sha256` | `main_sites` (UPnP / WebVTT / archive pwd / RAR cancel) |
 | --- | --- | --- | --- |
-| `manifests/nplayer-3.13.0.json` | nPlayer 3.13.0 (`com.newin.nplayer.basic`) | `c1f79c6a...3a2f5b74` | `0x100AE3C7C` / `0x100AEE024` |
-| `manifests/nplayer-plus-3.13.0.json` | nPlayer Plus 3.13.0 (`com.newin.nplayer`) | `9f3f873f...8d66395f` | `0x100283A8C` / `0x10028DE34` |
-| `manifests/nplayer-3.14.0.json` | nPlayer 3.14.0 (`com.newin.nplayer.basic`) | `af1daa30...3f9560f8` | `0x100AF1478` / `0x100AFBD68` |
-| `manifests/nplayer-3.14.1.json` | nPlayer 3.14.1 (`com.newin.nplayer.basic`) | `367a6964...64a0276f` | `0x100AF24F8` / `0x100AFCF8C` |
+| `manifests/nplayer-3.13.0.json` | nPlayer 3.13.0 (`com.newin.nplayer.basic`) | `c1f79c6a...3a2f5b74` | `0x100AE3C7C` / `0x100AEE024` / `0x100A778C8` / `0x100AD5C34` |
+| `manifests/nplayer-plus-3.13.0.json` | nPlayer Plus 3.13.0 (`com.newin.nplayer`) | `9f3f873f...8d66395f` | `0x100283A8C` / `0x10028DE34` / `0x1002183E0` / `0x100275A44` |
+| `manifests/nplayer-3.14.0.json` | nPlayer 3.14.0 (`com.newin.nplayer.basic`) | `af1daa30...3f9560f8` | `0x100AF1478` / `0x100AFBD68` / `0x100A860BC` / `0x100AE3594` |
+| `manifests/nplayer-3.14.1.json` | nPlayer 3.14.1 (`com.newin.nplayer.basic`) | `367a6964...64a0276f` | `0x100AF24F8` / `0x100AFCF8C` / `0x100A870B4` / `0x100AE4614` |
 
 Because Plus is a separate compilation with reordered functions, its site
 table is re-derived from the two executables using `dev/tools/map_plus.py`
@@ -114,6 +114,21 @@ bitmask changes from `MOVZ W9, #0x2101` (`0x52842029`) to `MOVZ W9, #0x2301`
 includes `ff_webvtt_decoder` (outputting `SUBTITLE_ASS`), keeping this patch in
 `main_sites` fixes embedded WebVTT for every selection with no bridge-dylib
 dependency.
+
+Two host archive-extraction bug fixes occupy the third and fourth `main_sites`
+entries:
+
+- **Encrypted archive `_ARCHIVE_PASSWORD_` double percent-encoding** (`0x100A778C8`
+  in `sub_100A777FC`): passes the raw `textField.text` (`X25`) instead of the
+  pre-escaped string (`X26`) to `+[NSURLQueryItem queryItemWithName:value:]`
+  (`MOV X3, X26` → `MOV X3, X25`, `0xAA1A03E3` → `0xAA1903E3`), preventing
+  `NSURLComponents.URL` from percent-encoding `%` a second time for passwords
+  containing reserved characters.
+- **RAR extraction cancel false `"No error"` alert** (`0x100AD5C34` in
+  `sub_100AD4FB0`): changes the cancel branch's zeroing of the status register
+  (`MOVZ W26, #0` on 3.13.0 / Plus, `MOVZ W21, #0` on 3.14.x) to `B +0x34`
+  (`0x1400000D`), jumping directly to `RARCloseArchive` so cancelling does not
+  trigger the failure alert path with error code `0`.
 
 The font guards at `0x100A0392C` and `0x100ACBC14` belong to
 `libass.extra_sites`. They become NOPs only when `LibASSBridge.dylib` is

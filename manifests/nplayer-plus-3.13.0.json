@@ -30,6 +30,11 @@
       "site": "0x100283A8C",
       "expected": "0x52807D00",
       "replacement": "0x52800640"
+    },
+    {
+      "site": "0x10028DE34",
+      "expected": "0x52842029",
+      "replacement": "0x52846029"
     }
   ],
   "default_dylibs": [

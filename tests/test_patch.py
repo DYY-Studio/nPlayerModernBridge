@@ -21,16 +21,15 @@ BUILD = ROOT / "build"
 BRIDGE = BUILD / "LibASSBridge.dylib"
 BASENAME = "LibASSBridge.dylib"
 # the libass-only selection, signed under the name nPlayer. Every selection also
-# carries the manifest's app-level site, so these anchors moved on 2026-09-28,
-# when that site started being applied to all of them.
-PACKAGED_MAIN_SHA256 = "09dcc851d8a26fb27a6d7dbc789e3147f146ff4a7e6f1eb6b9df82bf105fd469"
+# carries the manifest's app-level main_sites (UPnP retiming and embedded WebVTT).
+PACKAGED_MAIN_SHA256 = "a9be8ae917cea15ce551840ddee8df45a64bebe4a9752acb6c7aecb414c9d518"
 # the default selection: libass plus the whole FFmpeg 4.4.9 in one dylib
 FULL_PACKAGED_MAIN_SHA256 = (
-    "0ab724dc04125b44b69806fb60b30aad240289a59787d2bbe8be4aeaa88d98f4"
+    "c0042fb3400dfc1937d41afce8daaa52ae13ceb6bbf0ddc1889dcf60251cf9bb"
 )
 # the split alternative: libass plus core 4.4.9 plus the 9.0.3 scaler/resampler
 SPLIT_PACKAGED_MAIN_SHA256 = (
-    "458c32b0262f97929a6b0f31fe725b8195ed747bf0fad24b241c299850a9bed8"
+    "f56d4ce0bf7fd769414eee97c47bc83d5889dc66f96d7a970eaef871af9a47bc"
 )
 
 

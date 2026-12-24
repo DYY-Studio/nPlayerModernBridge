@@ -60,12 +60,12 @@ inputs, and any other byte change fail explicitly with no fallback.
 Four host manifests are currently supported (listed in `HOST_MANIFESTS` in
 `npabridge/renderer_bindings.py`):
 
-| Manifest | App / bundle | `main_pin_sha256` | UPnP `main_sites` |
+| Manifest | App / bundle | `main_pin_sha256` | `main_sites` (UPnP / WebVTT) |
 | --- | --- | --- | --- |
-| `manifests/nplayer-3.13.0.json` | nPlayer 3.13.0 (`com.newin.nplayer.basic`) | `c1f79c6a...3a2f5b74` | `0x100AE3C7C` |
-| `manifests/nplayer-plus-3.13.0.json` | nPlayer Plus 3.13.0 (`com.newin.nplayer`) | `9f3f873f...8d66395f` | `0x100283A8C` |
-| `manifests/nplayer-3.14.0.json` | nPlayer 3.14.0 (`com.newin.nplayer.basic`) | `af1daa30...3f9560f8` | `0x100AF1478` |
-| `manifests/nplayer-3.14.1.json` | nPlayer 3.14.1 (`com.newin.nplayer.basic`) | `367a6964...64a0276f` | `0x100AF24F8` |
+| `manifests/nplayer-3.13.0.json` | nPlayer 3.13.0 (`com.newin.nplayer.basic`) | `c1f79c6a...3a2f5b74` | `0x100AE3C7C` / `0x100AEE024` |
+| `manifests/nplayer-plus-3.13.0.json` | nPlayer Plus 3.13.0 (`com.newin.nplayer`) | `9f3f873f...8d66395f` | `0x100283A8C` / `0x10028DE34` |
+| `manifests/nplayer-3.14.0.json` | nPlayer 3.14.0 (`com.newin.nplayer.basic`) | `af1daa30...3f9560f8` | `0x100AF1478` / `0x100AFBD68` |
+| `manifests/nplayer-3.14.1.json` | nPlayer 3.14.1 (`com.newin.nplayer.basic`) | `367a6964...64a0276f` | `0x100AF24F8` / `0x100AFCF8C` |
 
 Because Plus is a separate compilation with reordered functions, its site
 table is re-derived from the two executables using `dev/tools/map_plus.py`
@@ -106,6 +106,15 @@ The UPnP/SSDP retiming is declared in `main_sites`, so every selection carries
 it: at `0x100AE3C7C`, the discovery loop's empty `select()` retry wait changes
 from 1000 ms to 50 ms (`MOVZ W0, #1000` → `MOVZ W0, #50`).
 
+The embedded WebVTT subtitle fix is the second `main_sites` entry: at
+`0x100AEE024` in `FFmpegDemuxer::ParseStreams`, the subtitle codec allowlist
+bitmask changes from `MOVZ W9, #0x2101` (`0x52842029`) to `MOVZ W9, #0x2301`
+(`0x52846029`), setting only bit 9 (`AV_CODEC_ID_WEBVTT = 96265`) while keeping
+`EIA_608` and `SAMI` excluded. Because the host's bundled FFmpeg 4.4.5 already
+includes `ff_webvtt_decoder` (outputting `SUBTITLE_ASS`), keeping this patch in
+`main_sites` fixes embedded WebVTT for every selection with no bridge-dylib
+dependency.
+
 The font guards at `0x100A0392C` and `0x100ACBC14` belong to
 `libass.extra_sites`. They become NOPs only when `LibASSBridge.dylib` is
 installed. The app's subtitle wrapper records "fonts already set" at
@@ -128,7 +137,10 @@ Every instruction site is rejected unless the existing word matches `expected`.
   slice of 9.0.3 libavformat serving the pure-playback demuxer and the loader
   for external subtitle files; `ffmpeg-codec` is the matching slice of 9.0.3
   libavcodec for playback, probe, and poster software decoders; both sit behind
-  translated legacy-shaped shadow contexts. `ffmpeg-subdecode` decodes
+  translated legacy-shaped shadow contexts, and post-4.4 `AVCodecID` values cross
+  that 4.4 boundary as reversible positive synthetic IDs (`0x40000000 | modern`)
+  so the host keeps those tracks and the 9.0.3 decoders recover the real ID.
+  `ffmpeg-subdecode` decodes
   subtitles through 9.0.3. `libswscale` and `libswresample` replace the scaler
   and resampler. All but one demux site overlap `ffmpeg-core`'s demux face,
   with `avformat_seek_file` added (never bound by `ffmpeg-core`).

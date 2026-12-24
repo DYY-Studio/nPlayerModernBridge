@@ -294,6 +294,17 @@ class ManifestTests(unittest.TestCase):
                 }
                 self.assertEqual(selected & guards, guards if "libass" in selection else set())
                 self.assertIn(0x100AE3C7C, selected)
+                self.assertIn(0x100AEE024, selected)
+
+    def test_all_manifests_declare_both_main_sites(self):
+        manifests = sorted((REPOSITORY_ROOT / "manifests").glob("*.json"))
+        self.assertEqual(len(manifests), 4)
+        for path in manifests:
+            with self.subTest(manifest=path.name):
+                manifest = load_manifest(path)
+                self.assertEqual(len(manifest.main_sites), 2)
+                self.assertEqual(manifest.main_sites[1].expected, 0x52842029)
+                self.assertEqual(manifest.main_sites[1].replacement, 0x52846029)
 
     def test_callback_metadata(self):
         callback = self.libass.callback

@@ -20,6 +20,7 @@ No jailbreak or JIT is required.
 - Updated ASS/SSA rendering via libass 0.17.5, including newer features such as `\kt`.
 - Attached subtitle fonts reload properly when playing several videos in sequence.
 - Eliminates the ~1 second UPnP/SSDP start-of-playback stall when playing high-resolution video.
+- Enables container-embedded WebVTT subtitle tracks (e.g., MKV/WebM/MP4) by updating the host demuxer's subtitle allowlist.
 
 The default selection installs `libass` (0.17.5) and `ffmpeg-full` (4.4.9).
 
@@ -160,7 +161,7 @@ that default, so list every module you want.
 | `ffmpeg-full` | `LibFFmpegFullBridge.dylib` | `4.4.9` | Default | Complete FFmpeg 4.4.9 (`core`, `swscale`, `swresample`) | `ffmpeg-util`, `ffmpeg-core`, `ffmpeg-modern`, `ffmpeg-out` |
 | `ffmpeg-core` | `LibFFmpegCoreBridge.dylib` | `4.4.9` | Optional | FFmpeg 4.4.9 core only (pair with `ffmpeg-util`) | `ffmpeg-full`, `ffmpeg-modern`, `ffmpeg-out` |
 | `ffmpeg-util` | `LibFFmpegUtilBridge.dylib` | `9.0.3` | Optional | FFmpeg 9.0.3 scaler & resampler (pair with `ffmpeg-core`) | `ffmpeg-full`, `ffmpeg-modern` |
-| `ffmpeg-modern` | `LibFFmpegModernBridge.dylib` | `9.0.3` | Optional | FFmpeg 9.0.3 input side (demux, subtitle/playback/probe decode, scaler, resampler) | `ffmpeg-util`, `ffmpeg-core`, `ffmpeg-full` |
+| `ffmpeg-modern` | `LibFFmpegModernBridge.dylib` | `9.0.3` | Optional | FFmpeg 9.0.3 input side (demux, subtitle/playback/probe decode, scaler, resampler; post-4.4 codec ID passthrough via synthetic IDs) | `ffmpeg-util`, `ffmpeg-core`, `ffmpeg-full` |
 | `ffmpeg-out` | `LibFFmpegOutBridge.dylib` | `4.4.9` | Optional | FFmpeg 4.4.9 output side (HLS, SPDIF, MJPEG; pair with `ffmpeg-modern`) | `ffmpeg-core`, `ffmpeg-full` |
 | `renderer-highbit` | `LibRendererHighBitBridge.dylib` | `1.0` | Opt-in | Software-decode 10/12/16-bit frame conversion (`x420`/`x422`/`x444`/`sv22`/`sv44`) | — |
 | `renderer-pp-hdr` | `LibRendererPPHDRBridge.dylib` | `1.0` | Opt-in | Post Processing Metal `RGBA16Float` HDR output, selectable scaling kernels, and Debanding | — |

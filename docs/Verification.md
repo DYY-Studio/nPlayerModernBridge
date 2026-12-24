@@ -43,18 +43,18 @@ runtime runs.
 
 IPA zip SHA-256 varies with file timestamps; `packaged_main_sha256` is the
 byte-stable regression anchor for a given input and selection. Every selection
-carries `main_sites` (the UPnP retiming site); `libass.extra_sites` (the two
-font guards) apply only when `libass` is selected.
+carries `main_sites` (UPnP retiming and embedded WebVTT); `libass.extra_sites`
+(the two font guards) apply only when `libass` is selected.
 
 | Selection (`--dylib`) | Current `packaged_main_sha256` | Notes / historical values |
 | --- | --- | --- |
-| `libass` | `09dcc851d8a26fb27a6d7dbc789e3147f146ff4a7e6f1eb6b9df82bf105fd469` | Asserted by `tests/test_patch.py`; pre-fix void: `19d34471...` |
-| `ffmpeg-util` | `c13540cd7e262711ab0d148cba7b51d5b21350f076d56d96427281ba2172dd50` | Was `56b96f63...` before dylib rename; retains original font guards |
-| `libass` + `ffmpeg-util` | `a1758f797ac1a0db87ec65f3f2069def7be46f5c352639441137748811846ff5` | Was `9f7acf21...` before dylib rename |
-| `libass` + `ffmpeg-full` *(default)* | `0ab724dc04125b44b69806fb60b30aad240289a59787d2bbe8be4aeaa88d98f4` | Asserted by `tests/test_patch.py`; pre-fix void: `4d7e79ba...` |
-| `libass` + `ffmpeg-core` + `ffmpeg-util` | `458c32b0262f97929a6b0f31fe725b8195ed747bf0fad24b241c299850a9bed8` | Asserted by `tests/test_patch.py`; was `3dbcf7de...` before dylib rename |
-| `libass` + `ffmpeg-modern` | `7dc25fb54d844f446781ffa541c6d4ee6fb715993c0700ed349e7f0436083fb6` | Was `e823aa1a...` before rename; earlier `5a33aa13...` → `b7a8f017...` (AC3 fix) → `e823aa1a...` (app-level sites) |
-| `libass` + `ffmpeg-modern` + `ffmpeg-out` | `52aa495e4b056fc6b65c5e97abbf77708283b720d71ae0b146a7d7ce159497a5` | Was `c0990ab7...` before rename; earlier `4abfb2ae...` |
+| `libass` | `a9be8ae917cea15ce551840ddee8df45a64bebe4a9752acb6c7aecb414c9d518` | Asserted by `tests/test_patch.py`; pre-WebVTT: `09dcc851...`; pre-fix void: `19d34471...` |
+| `ffmpeg-util` | `a5a2859ca85e0eb9cf6f046a6ec2aa8c4d7392d0f17a3d529a72fafd7c275231` | Pre-WebVTT: `c13540cd...`; before rename: `56b96f63...`; retains original font guards |
+| `libass` + `ffmpeg-util` | `8bf0e03bbbb4367eab5278f39d57f27ff289b7090d48bbcc7a3edc47be05fb9d` | Pre-WebVTT: `a1758f79...`; before rename: `9f7acf21...` |
+| `libass` + `ffmpeg-full` *(default)* | `c0042fb3400dfc1937d41afce8daaa52ae13ceb6bbf0ddc1889dcf60251cf9bb` | Asserted by `tests/test_patch.py`; pre-WebVTT: `0ab724dc...`; pre-fix void: `4d7e79ba...` |
+| `libass` + `ffmpeg-core` + `ffmpeg-util` | `f56d4ce0bf7fd769414eee97c47bc83d5889dc66f96d7a970eaef871af9a47bc` | Asserted by `tests/test_patch.py`; pre-WebVTT: `458c32b0...`; before rename: `3dbcf7de...` |
+| `libass` + `ffmpeg-modern` | `ee666504539df26ce067898ba7b6fd127ecc1db4cc107b324306794238a96e35` | Pre-WebVTT: `7dc25fb5...`; before rename: `e823aa1a...`; earlier `5a33aa13...` → `b7a8f017...` (AC3 fix) → `e823aa1a...` (app-level sites) |
+| `libass` + `ffmpeg-modern` + `ffmpeg-out` | `5e84dd01de794864d2a095bb69555c895724fe7e98d48dcb23869ae5078bbb47` | Pre-WebVTT: `52aa495e...`; before rename: `c0990ab7...`; earlier `4abfb2ae...` |
 
 ## Module verification notes
 

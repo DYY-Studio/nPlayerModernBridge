@@ -156,6 +156,10 @@ def build() -> dict[str, Any]:
     lock = load_lock()
     sdk = build_deps.sdk_path()
     source = build_deps.extract_source(SOURCE_NAME, lock)
+    if lock["sources"][SOURCE_NAME]["version"] not in (source / "RELEASE").read_text(
+        encoding="utf-8"
+    ):
+        raise ValueError(f"source tree is not {lock['sources'][SOURCE_NAME]['version']}")
     prefix = ROOT / lock["prefix"]
     if prefix.exists():
         shutil.rmtree(prefix)

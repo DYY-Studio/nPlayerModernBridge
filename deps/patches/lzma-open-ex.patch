@@ -1,0 +1,190 @@
+--- a/C/7z.h
++++ b/C/7z.h
+@@ -196,6 +196,23 @@
+ SZ_ERROR_FAIL
+ */
+ 
++typedef SRes (*SzDecodeFolderFunc)(
++    void *ctx,
++    const CSzAr *ar,
++    UInt32 folderIndex,
++    int isEncodedHeader,
++    ILookInStreamPtr stream,
++    UInt64 startPos,
++    Byte *outBuffer,
++    size_t outSize,
++    ISzAllocPtr allocMain);
++
++SRes SzArEx_OpenEx(CSzArEx *p, ILookInStreamPtr inStream,
++    SzDecodeFolderFunc decodeFolder, void *decodeCtx,
++    size_t maxHeaderUnpackSize,
++    int *outHeaderLimitExceeded,
++    ISzAllocPtr allocMain, ISzAllocPtr allocTemp);
++
+ SRes SzArEx_Open(CSzArEx *p, ILookInStreamPtr inStream,
+     ISzAllocPtr allocMain, ISzAllocPtr allocTemp);
+ 
+--- a/C/7zArcIn.c
++++ b/C/7zArcIn.c
+@@ -956,6 +956,12 @@
+     const UInt32 numFoldersMax,
+     const UInt64 baseOffset,
+     CSzAr *p,
++    SzDecodeFolderFunc decodeFolder,
++    void *decodeCtx,
++    int isEncodedHeader,
++    int enforceHeaderLimit,
++    size_t *headerBudget,
++    int *outHeaderLimitExceeded,
+     ISzAllocPtr allocTemp)
+ {
+   UInt64 dataStartPos;
+@@ -975,6 +981,16 @@
+   {
+     CBuf *tempBuf = tempBufs + fo;
+     const UInt64 unpackSize = SzAr_GetFolderUnpackSize(p, fo);
++    if (enforceHeaderLimit)
++    {
++      if (unpackSize > *headerBudget)
++      {
++        if (outHeaderLimitExceeded)
++          *outHeaderLimitExceeded = 1;
++        return SZ_ERROR_UNSUPPORTED;
++      }
++      *headerBudget -= (size_t)unpackSize;
++    }
+     if ((size_t)unpackSize != unpackSize)
+       return SZ_ERROR_MEM;
+     if (!Buf_Create(tempBuf, (size_t)unpackSize, allocTemp))
+@@ -985,7 +1001,10 @@
+   {
+     const CBuf *tempBuf = tempBufs + fo;
+     RINOK(LookInStream_SeekTo(inStream, dataStartPos))
+-    RINOK(SzAr_DecodeFolder(p, fo, inStream, dataStartPos, tempBuf->data, tempBuf->size, allocTemp))
++    if (decodeFolder)
++      RINOK(decodeFolder(decodeCtx, p, fo, isEncodedHeader, inStream, dataStartPos, tempBuf->data, tempBuf->size, allocTemp))
++    else
++      RINOK(SzAr_DecodeFolder(p, fo, inStream, dataStartPos, tempBuf->data, tempBuf->size, allocTemp))
+   }
+   
+   return SZ_OK;
+@@ -1075,7 +1094,9 @@
+ 
+ 
+ static SRes SzReadHeader2(CSzArEx *p, CSzData *sd, ILookInStreamPtr inStream,
+-    CBuf * const tempBufs, ISzAllocPtr allocMain, ISzAllocPtr allocTemp)
++    CBuf * const tempBufs, SzDecodeFolderFunc decodeFolder, void *decodeCtx,
++    int enforceHeaderLimit, size_t *headerBudget, int *outHeaderLimitExceeded,
++    ISzAllocPtr allocMain, ISzAllocPtr allocTemp)
+ {
+   CSubStreamInfo ssi;
+   UInt32 numTempBufs = 0;
+@@ -1114,7 +1135,8 @@
+     tempAr.RangeLimit = p->db.RangeLimit;
+ 
+     res = SzReadAndDecodePackedStreams(inStream, sd, tempBufs, NUM_ADDITIONAL_STREAMS_MAX,
+-        p->startPosAfterHeader, &tempAr, allocTemp);
++        p->startPosAfterHeader, &tempAr, decodeFolder, decodeCtx, 0,
++        enforceHeaderLimit, headerBudget, outHeaderLimitExceeded, allocTemp);
+     numTempBufs = tempAr.NumFolders;
+     SzAr_Free(&tempAr, allocTemp);
+     
+@@ -1443,6 +1465,11 @@
+     CSzArEx *p,
+     CSzData *sd,
+     ILookInStreamPtr inStream,
++    SzDecodeFolderFunc decodeFolder,
++    void *decodeCtx,
++    int enforceHeaderLimit,
++    size_t *headerBudget,
++    int *outHeaderLimitExceeded,
+     ISzAllocPtr allocMain,
+     ISzAllocPtr allocTemp)
+ {
+@@ -1453,7 +1480,8 @@
+   for (i = 0; i < NUM_ADDITIONAL_STREAMS_MAX; i++)
+     Buf_Init(tempBufs + i);
+   
+-  res = SzReadHeader2(p, sd, inStream, tempBufs, allocMain, allocTemp);
++  res = SzReadHeader2(p, sd, inStream, tempBufs, decodeFolder, decodeCtx,
++      enforceHeaderLimit, headerBudget, outHeaderLimitExceeded, allocMain, allocTemp);
+   
+   for (i = 0; i < NUM_ADDITIONAL_STREAMS_MAX; i++)
+     Buf_Free(tempBufs + i, allocTemp);
+@@ -1466,6 +1494,10 @@
+ static SRes SzArEx_Open2(
+     CSzArEx *p,
+     ILookInStreamPtr inStream,
++    SzDecodeFolderFunc decodeFolder,
++    void *decodeCtx,
++    size_t maxHeaderUnpackSize,
++    int *outHeaderLimitExceeded,
+     ISzAllocPtr allocMain,
+     ISzAllocPtr allocTemp)
+ {
+@@ -1500,9 +1532,19 @@
+   if (nextHeaderOffset >= (UInt64)1 << 62 ||
+       nextHeaderSize >= (UInt64)1 << 48)
+     return SZ_ERROR_NO_ARCHIVE;
++  const int enforceHeaderLimit = (maxHeaderUnpackSize != 0);
++  size_t headerBudget = maxHeaderUnpackSize;
++  if (outHeaderLimitExceeded)
++    *outHeaderLimitExceeded = 0;
+   nextHeaderSizeT = (size_t)nextHeaderSize;
+   if (nextHeaderSizeT != nextHeaderSize)
+     return SZ_ERROR_MEM;
++  if (enforceHeaderLimit && nextHeaderSizeT > headerBudget)
++  {
++    if (outHeaderLimitExceeded)
++      *outHeaderLimitExceeded = 1;
++    return SZ_ERROR_UNSUPPORTED;
++  }
+   if (nextHeaderSizeT == 0)
+   {
+     if (nextHeaderOffset != 0 || nextHeaderCRC != 0)
+@@ -1543,7 +1585,8 @@
+         SzAr_Init(&tempAr);
+         tempAr.RangeLimit = p->db.RangeLimit;
+ 
+-        res = SzReadAndDecodePackedStreams(inStream, &sd, &tempBuf, 1, p->startPosAfterHeader, &tempAr, allocTemp);
++        res = SzReadAndDecodePackedStreams(inStream, &sd, &tempBuf, 1, p->startPosAfterHeader, &tempAr,
++            decodeFolder, decodeCtx, 1, enforceHeaderLimit, &headerBudget, outHeaderLimitExceeded, allocTemp);
+         SzAr_Free(&tempAr, allocTemp);
+        
+         if (res != SZ_OK)
+@@ -1577,7 +1620,8 @@
+               break;
+           }
+           */
+-          res = SzReadHeader(p, &sd, inStream, allocMain, allocTemp);
++          res = SzReadHeader(p, &sd, inStream, decodeFolder, decodeCtx,
++              enforceHeaderLimit, &headerBudget, outHeaderLimitExceeded, allocMain, allocTemp);
+         }
+         else
+           res = SZ_ERROR_UNSUPPORTED;
+@@ -1590,13 +1634,23 @@
+ }
+ 
+ 
+-SRes SzArEx_Open(CSzArEx *p, ILookInStreamPtr inStream,
++SRes SzArEx_OpenEx(CSzArEx *p, ILookInStreamPtr inStream,
++    SzDecodeFolderFunc decodeFolder, void *decodeCtx,
++    size_t maxHeaderUnpackSize,
++    int *outHeaderLimitExceeded,
+     ISzAllocPtr allocMain, ISzAllocPtr allocTemp)
+ {
+-  const SRes res = SzArEx_Open2(p, inStream, allocMain, allocTemp);
++  const SRes res = SzArEx_Open2(p, inStream, decodeFolder, decodeCtx,
++      maxHeaderUnpackSize, outHeaderLimitExceeded, allocMain, allocTemp);
+   if (res != SZ_OK)
+     SzArEx_Free(p, allocMain);
+   return res;
++}
++
++SRes SzArEx_Open(CSzArEx *p, ILookInStreamPtr inStream,
++    ISzAllocPtr allocMain, ISzAllocPtr allocTemp)
++{
++  return SzArEx_OpenEx(p, inStream, NULL, NULL, 0, NULL, allocMain, allocTemp);
+ }
+ 
+ 

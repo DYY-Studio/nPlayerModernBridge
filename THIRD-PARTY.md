@@ -111,6 +111,19 @@ and disables grain. The corresponding port source is
 [`LICENSES/libplacebo-LGPL-2.1.txt`](LICENSES/libplacebo-LGPL-2.1.txt).
 No libplacebo runtime library is linked.
 
+## 7-Zip LZMA SDK (archive extraction closure)
+
+| Library | License | Version | Source |
+| --- | --- | --- | --- |
+| 7-Zip LZMA SDK (selected pure-C `C/` decoder & crypto modules) | Public Domain | 26.06 | https://github.com/ip7z/7zip/releases/tag/26.06 |
+
+The static archive `build/deps/lzma/lib/liblzma7z.a` compiles only the 21
+Public Domain pure-C modules listed in `deps/lzma.lock.json` (no C++ runtime,
+no unRAR code, no BSD-licensed Zstd/XXH64 modules). The build applies
+`deps/patches/lzma-open-ex.patch` to `C/7z.h` and `C/7zArcIn.c` to add
+`SzArEx_OpenEx`, allowing a caller-supplied folder decoder callback (for
+`7zAES` encrypted headers) and a header unpack size limit.
+
 ## Host patching tools
 
 | Tool | License | Version | Source |

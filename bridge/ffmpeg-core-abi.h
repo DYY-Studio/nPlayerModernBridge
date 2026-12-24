@@ -9,9 +9,8 @@
  *     every LIBAV*_VERSION_INT and FF_API_* guard is identical (avcodec
  *     58.134.100, avformat 58.76.100, avutil 56.70.100, swresample 3.9.100),
  *     so no field of any public struct can have moved;
- *   - the offsets asserted below were read out of the app's machine code
- *     separately and agree with the values recorded here. See
- *     notes/ida-investigation.md sections 7.3, 7.5 and 8.
+ *   - the offsets asserted below were verified independently against the
+ *     app's machine code and agree with the values recorded here.
  *
  * The app reads and writes these structures directly, with no FFmpeg call in
  * between, so a closure rebuilt from another branch must fail the build here

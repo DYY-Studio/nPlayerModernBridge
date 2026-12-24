@@ -5,9 +5,10 @@
  * 4.4.8 and forward the app's calls to it. The core dylib exports the
  * avformat/avcodec/avutil set; the full dylib exports that set plus the
  * scaler and resampler. Every one of them is a plain tail branch: 4.4.5 and
- * 4.4.8 share one ABI -- AVPixelFormat, AVSampleFormat and the public
- * structs are identical (see notes/ida-investigation.md section 8) -- so no
- * shim has to translate anything. The 9.0.2 dylib is the one that needs real
+ * 4.4.x share one ABI -- AVPixelFormat, AVSampleFormat and the public structs
+ * are identical across 4.4.x point releases (core library versions and key
+ * struct layouts are checked by ffmpeg-core-abi.h) -- so no shim has to
+ * translate anything. The 9.0.2 dylib is the one that needs real
  * shims and does not include this file.
  *
  * The list lives here, once, expanded by whatever macro the including

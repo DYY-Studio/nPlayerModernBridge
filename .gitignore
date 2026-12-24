@@ -28,3 +28,4 @@ htmlcov/
 *.log
 *.tmp
 .DS_Store
+.superpowers/

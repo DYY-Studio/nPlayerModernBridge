@@ -17,8 +17,7 @@
  *   - that each shadow allocation is large enough for the offsets used.
  *
  * The legacy offsets themselves are not re-derived here; they were frozen
- * from the machine code and the 4.4.8 headers in the spike (see
- * notes/ida-investigation.md §8.2 and the class-A demux plan).
+ * from the app's machine code and the FFmpeg 4.4.8 headers.
  */
 
 #ifndef NPA_FFMPEG_DEMUX_ABI_H

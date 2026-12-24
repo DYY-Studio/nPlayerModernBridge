@@ -16,7 +16,7 @@
  *
  * Entries that only pass a value through (avcodec_find_decoder) forward
  * directly; the app never dereferences the AVCodec it returns, only hands it
- * back to the entries above (notes/ida-investigation.md section 7.3).
+ * back to the entries above.
  *
  * The packet and dictionary calls of the same functions stay on 4.4.5: this
  * unit never hands the app a packet or a dictionary of its own, and the demux

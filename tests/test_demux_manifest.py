@@ -118,8 +118,7 @@ class DemuxManifestTests(unittest.TestCase):
             core_symbol = "npa_" + symbol[len("npa_demux_") :]
             self.assertEqual(api.old_target, core_targets[core_symbol], symbol)
         # the 4.4.8 core unit never bound this call; the address is the app's own
-        # avformat_seek_file, confirmed from the tail branch at 0x100AB4F7C in
-        # notes/ida-investigation-subtitle-demux-face.md (Addendum A)
+        # avformat_seek_file, confirmed from the tail branch at 0x100AB4F7C
         self.assertEqual(self.apis["npa_demux_avformat_seek_file"].old_target, 0x100823AA8)
 
 

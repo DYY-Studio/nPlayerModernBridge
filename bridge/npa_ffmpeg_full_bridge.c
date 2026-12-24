@@ -13,8 +13,7 @@
  * closure drifts away from the 4.4.5 the app was built against; the swscale
  * version assert is the one check the core's header does not already make.
  *
- * Generated from the closed call-site table; see
- * docs/superpowers/plans/2026-09-25-ffmpeg-core-fullswap.md.
+ * Generated from the closed call-site table for the 4.4.5/4.4.8 FFmpeg swap.
  */
 
 #include "ffmpeg-core-abi.h"

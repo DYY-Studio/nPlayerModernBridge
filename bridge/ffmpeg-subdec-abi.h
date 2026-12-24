@@ -12,9 +12,8 @@
  *   - that each shadow allocation is large enough for the offsets used.
  *
  * The legacy offsets themselves are not re-derived here; they were frozen from
- * the machine code and the 4.4.5 headers in notes/ida-investigation-2.md and
- * notes/ida-investigation.md section 8.2, and re-confirmed per field in
- * notes/ida-investigation-p2-field-surface.md.
+ * the app's machine code and the FFmpeg 4.4.5 headers, then re-confirmed per
+ * field against the decode-path access sites in the target binary.
  */
 
 #ifndef NPA_FFMPEG_SUBDEC_ABI_H
@@ -187,7 +186,7 @@ NPA_ABI_ASSERT(
  * of those calls move), so a decoded frame has to be materialised into the
  * legacy layout and its buffers handed over as legacy AVBufferRefs. Offsets
  * derived from the 4.4.5 libavutil/frame.h field order and confirmed against
- * every frame read in notes/ida-investigation-p2-field-surface.md section 2
+ * the decode-path frame read sites in the target binary
  * (format 0x74, interlaced 0xFC, best_effort 0x198, pkt_duration 0x1A8, pts
  * 0x88, extended_data 0x60, nb_samples 0x70, channels 0x1BC). */
 #define NPA_LEGACY_FRAME_SIZE 0x218

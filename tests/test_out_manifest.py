@@ -3,10 +3,8 @@
 The unit carries three faces on one 4.4.8 dylib: the HLS session's transmux and
 transcode path (which includes that session's own demux and decode calls), the
 SPDIF / IEC 61937 mux, and the poster path's MJPEG encoder. The sets below are
-the design's frozen station table (the appendix of
-docs/superpowers/specs/2026-09-27-ffmpeg-out448-unit-design.md), derived from
-the app's functions and confirmed read-only against the database in
-notes/ida-investigation-out448-sites.md.
+the unit's frozen station table, derived from the app's functions and
+confirmed read-only against the target binary.
 
 Two boundaries this guard protects:
 

@@ -8,8 +8,7 @@
  * headers. The abi header below fails the build if the closure's ABI drifts
  * away from the 4.4.5 the app was built against.
  *
- * The site set is frozen in
- * docs/superpowers/specs/2026-09-27-ffmpeg-out448-unit-design.md and guarded by
+ * The frozen site set lives in the manifest and is guarded by
  * tests/test_out_manifest.py.
  */
 

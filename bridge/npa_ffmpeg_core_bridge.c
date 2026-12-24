@@ -13,8 +13,7 @@
  * from the 4.4.5 the app was built against. The forward list itself is shared
  * with the all-4.4.8 dylib.
  *
- * Generated from the closed call-site table; see
- * docs/superpowers/plans/2026-09-25-ffmpeg-core-fullswap.md.
+ * Generated from the closed call-site table for the 4.4.5/4.4.8 FFmpeg swap.
  */
 
 #include "ffmpeg-core-abi.h"

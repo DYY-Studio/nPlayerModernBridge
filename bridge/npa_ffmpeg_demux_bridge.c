@@ -18,8 +18,7 @@
  * av_read_frame's packets are returned as legacy-owned buffers, and a stream's
  * attached_pic is materialised the same way.
  *
- * The frozen call-site table is in
- * docs/superpowers/plans/2026-09-26-class-a-demux-modern-avformat.md.
+ * The frozen call-site table is recorded in the manifest.
  */
 
 #include "ffmpeg-demux-abi.h"

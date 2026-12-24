@@ -15,8 +15,7 @@ redirected: the codec context, the codec parameters and the `AVSubtitle` the
 decode call fills. The packet and dictionary calls in the same functions stay
 on 4.4.5 - the unit never hands the app a packet or a dictionary of its own,
 and the demux unit already showed legacy-owned packets survive the app's own
-releases (see notes/ida-investigation-p2-site-attribution.md and
-notes/ida-investigation-p2-field-surface.md).
+releases.
 """
 
 import unittest

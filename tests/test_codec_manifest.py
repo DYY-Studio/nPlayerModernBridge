@@ -22,7 +22,7 @@ crosses into this unit through the claimed `avcodec_parameters_from_context`
 site, so its allocation and release are claimed here as well.
 
 This is a data guard over the manifest, not a behaviour test; the device matrix
-is the behaviour proof. See notes/ida-investigation-p2-site-attribution.md.
+is the behaviour proof.
 """
 
 import unittest

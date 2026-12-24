@@ -1,0 +1,2573 @@
+{
+  "imagebase": "0x100000000",
+  "main_pin_sha256": "367a696473e911cec2596242e1107fb2a29d924ce093c39e8354b67564a0276f",
+  "app_version": "3.14.1",
+  "target_abi": {
+    "platform": "IOS",
+    "minos": [
+      13,
+      0,
+      0
+    ],
+    "sdk": [
+      26,
+      2,
+      0
+    ],
+    "dl_info_size": 32,
+    "dl_info_fname_offset": 0,
+    "dl_info_fbase_offset": 8,
+    "dl_info_sname_offset": 16,
+    "dl_info_saddr_offset": 24,
+    "rtld_default_masked": "0xfffffffffffffffe"
+  },
+  "dlsym_stub": "0x101145E74",
+  "dladdr_stub": "0x101145E44",
+  "dlsym_stub_thunk": "d03000b010de43f900021fd6",
+  "dladdr_stub_thunk": "d03000b010ce43f900021fd6",
+  "main_sites": [
+    {
+      "site": "0x100AF24F8",
+      "expected": "0x52807D00",
+      "replacement": "0x52800640"
+    }
+  ],
+  "default_dylibs": [
+    "libass",
+    "ffmpeg-full"
+  ],
+  "domains": [
+    {
+      "id": "renderer-pp-hdr",
+      "apis": [
+        {
+          "symbol": "npa_renderer_pp_hdr_shader_source",
+          "call_sites": [
+            "0x1009B5BDC"
+          ],
+          "old_target": "0x1009B7534"
+        },
+        {
+          "symbol": "npa_renderer_pp_hdr_draw",
+          "call_sites": [
+            "0x1009B69EC"
+          ],
+          "old_target": "0x1009B6A08"
+        }
+      ]
+    },
+    {
+      "id": "renderer-highbit",
+      "apis": [
+        {
+          "symbol": "npa_renderer_create_pixel_buffer",
+          "call_sites": [
+            "0x100A31B28"
+          ],
+          "old_target": "0x100A31778"
+        }
+      ]
+    },
+    {
+      "id": "libass",
+      "apis": [
+        {
+          "symbol": "npa_ass_library_init",
+          "call_sites": [
+            "0x100A10F30"
+          ],
+          "old_target": "0x100C370BC"
+        },
+        {
+          "symbol": "npa_ass_set_extract_fonts",
+          "call_sites": [
+            "0x100A10F80"
+          ],
+          "old_target": "0x100C374AC"
+        },
+        {
+          "symbol": "npa_ass_set_message_cb",
+          "call_sites": [
+            "0x100A10F94"
+          ],
+          "old_target": "0x100C37758"
+        },
+        {
+          "symbol": "npa_ass_renderer_init",
+          "call_sites": [
+            "0x100A10F9C"
+          ],
+          "old_target": "0x100C23734"
+        },
+        {
+          "symbol": "npa_ass_set_frame_size",
+          "call_sites": [
+            "0x100A10FA8"
+          ],
+          "old_target": "0x100C3D908"
+        },
+        {
+          "symbol": "npa_ass_set_fonts_dir",
+          "call_sites": [
+            "0x100A115F0"
+          ],
+          "old_target": "0x100C371FC"
+        },
+        {
+          "symbol": "npa_ass_new_track",
+          "call_sites": [
+            "0x100A1174C"
+          ],
+          "old_target": "0x100C19778"
+        },
+        {
+          "symbol": "npa_ass_process_codec_private",
+          "call_sites": [
+            "0x100A11764"
+          ],
+          "old_target": "0x100C18D24"
+        },
+        {
+          "symbol": "npa_ass_process_data",
+          "call_sites": [
+            "0x100A11790",
+            "0x100A12164"
+          ],
+          "old_target": "0x100C18A70"
+        },
+        {
+          "symbol": "npa_ass_free_track",
+          "call_sites": [
+            "0x100A10B28"
+          ],
+          "old_target": "0x100C17D04"
+        },
+        {
+          "symbol": "npa_ass_flush_events",
+          "call_sites": [
+            "0x100A13164"
+          ],
+          "old_target": "0x100C19400"
+        },
+        {
+          "symbol": "npa_ass_render_frame",
+          "call_sites": [
+            "0x100A13274"
+          ],
+          "old_target": "0x100C24400"
+        },
+        {
+          "symbol": "npa_ass_renderer_done",
+          "call_sites": [
+            "0x100A10580"
+          ],
+          "old_target": "0x100C23998"
+        },
+        {
+          "symbol": "npa_ass_library_done",
+          "call_sites": [
+            "0x100A10588"
+          ],
+          "old_target": "0x100C3719C"
+        },
+        {
+          "symbol": "npa_ass_set_fonts",
+          "call_sites": [
+            "0x100A108E4"
+          ],
+          "old_target": "0x100C3DB84"
+        }
+      ]
+    },
+    {
+      "id": "libswscale",
+      "apis": [
+        {
+          "symbol": "npa_sws_alloc_context",
+          "call_sites": [
+            "0x100A40304"
+          ],
+          "old_target": "0x1008EF278"
+        },
+        {
+          "symbol": "npa_sws_getContext",
+          "call_sites": [
+            "0x100A31C3C",
+            "0x100A5542C",
+            "0x100A99B4C"
+          ],
+          "old_target": "0x1008EF1A4"
+        },
+        {
+          "symbol": "npa_sws_getCachedContext",
+          "call_sites": [
+            "0x100A99AF8"
+          ],
+          "old_target": "0x1008EF700"
+        },
+        {
+          "symbol": "npa_sws_scale",
+          "call_sites": [
+            "0x100A31CC0",
+            "0x100A55454",
+            "0x100A99B18",
+            "0x100A99B6C"
+          ],
+          "old_target": "0x1008D77D4"
+        },
+        {
+          "symbol": "npa_sws_freeContext",
+          "call_sites": [
+            "0x100A31D60",
+            "0x100A405E4",
+            "0x100A55514",
+            "0x100A99B78"
+          ],
+          "old_target": "0x1008EF53C"
+        }
+      ]
+    },
+    {
+      "id": "libswresample",
+      "apis": [
+        {
+          "symbol": "npa_swr_alloc",
+          "call_sites": [
+            "0x100ACE35C"
+          ],
+          "old_target": "0x10113BB70"
+        },
+        {
+          "symbol": "npa_swr_alloc_set_opts",
+          "call_sites": [
+            "0x100ACE4D4"
+          ],
+          "old_target": "0x10087F944"
+        },
+        {
+          "symbol": "npa_swr_set_matrix",
+          "call_sites": [
+            "0x100ACE5B0"
+          ],
+          "old_target": "0x1008795C8"
+        },
+        {
+          "symbol": "npa_swr_init",
+          "call_sites": [
+            "0x100ACE5C4"
+          ],
+          "old_target": "0x10113CE34"
+        },
+        {
+          "symbol": "npa_swr_convert",
+          "call_sites": [
+            "0x100ACE5F0"
+          ],
+          "old_target": "0x10087FF04"
+        },
+        {
+          "symbol": "npa_swr_free",
+          "call_sites": [
+            "0x100ACE3B8",
+            "0x100ACE4AC"
+          ],
+          "old_target": "0x10113CDEC"
+        }
+      ]
+    },
+    {
+      "id": "ffmpeg-core",
+      "apis": [
+        {
+          "symbol": "npa_avformat_alloc_context",
+          "call_sites": [
+            "0x100A4C83C",
+            "0x100AC349C",
+            "0x100AFC5C4",
+            "0x100AFDFB0",
+            "0x100BA2084"
+          ],
+          "old_target": "0x1007E6C9C"
+        },
+        {
+          "symbol": "npa_avformat_open_input",
+          "call_sites": [
+            "0x100A4CE28",
+            "0x100AC2BAC",
+            "0x100AC34C0",
+            "0x100AFC6BC",
+            "0x100AFE0A4",
+            "0x100BA2168"
+          ],
+          "old_target": "0x100829570"
+        },
+        {
+          "symbol": "npa_avformat_find_stream_info",
+          "call_sites": [
+            "0x100A4CE38",
+            "0x100AC34D0",
+            "0x100AFC728",
+            "0x100AFE0D4",
+            "0x100BA21A0"
+          ],
+          "old_target": "0x10082E6F4"
+        },
+        {
+          "symbol": "npa_av_read_frame",
+          "call_sites": [
+            "0x100A55304",
+            "0x100AC2FC0",
+            "0x100AC3680",
+            "0x100AFD310",
+            "0x100AFD780",
+            "0x100AFE758",
+            "0x100BA2580",
+            "0x100BA6110"
+          ],
+          "old_target": "0x10082AD18"
+        },
+        {
+          "symbol": "npa_av_seek_frame",
+          "call_sites": [
+            "0x100A552E4",
+            "0x100AFE574",
+            "0x100AFE5E4",
+            "0x100AFE5FC",
+            "0x100BA5AB8",
+            "0x100BA5B10",
+            "0x100BA5B28"
+          ],
+          "old_target": "0x10082CFF8"
+        },
+        {
+          "symbol": "npa_av_find_input_format",
+          "call_sites": [
+            "0x100AC341C"
+          ],
+          "old_target": "0x100760888"
+        },
+        {
+          "symbol": "npa_avformat_alloc_output_context2",
+          "call_sites": [
+            "0x100B3B648",
+            "0x100BA5D60"
+          ],
+          "old_target": "0x1007C90A4"
+        },
+        {
+          "symbol": "npa_avformat_init_output",
+          "call_sites": [
+            "0x100BA5F94"
+          ],
+          "old_target": "0x1007C91F0"
+        },
+        {
+          "symbol": "npa_avformat_write_header",
+          "call_sites": [
+            "0x100B3B71C",
+            "0x100BA5FBC"
+          ],
+          "old_target": "0x1007C9A74"
+        },
+        {
+          "symbol": "npa_av_write_frame",
+          "call_sites": [
+            "0x100B3B97C",
+            "0x100BA6A1C",
+            "0x100BA6C9C",
+            "0x100BA738C",
+            "0x100BA73F8",
+            "0x100BA7510"
+          ],
+          "old_target": "0x1007CA51C"
+        },
+        {
+          "symbol": "npa_av_write_trailer",
+          "call_sites": [
+            "0x100B3B8AC",
+            "0x100BA5D00"
+          ],
+          "old_target": "0x1007CA894"
+        },
+        {
+          "symbol": "npa_avformat_new_stream",
+          "call_sites": [
+            "0x100B3B654",
+            "0x100BA5DF0"
+          ],
+          "old_target": "0x1008317A0"
+        },
+        {
+          "symbol": "npa_avformat_free_context",
+          "call_sites": [
+            "0x100A4FCE4",
+            "0x100B3B8D4",
+            "0x100BA3C5C",
+            "0x100BA5D08"
+          ],
+          "old_target": "0x100829CA8"
+        },
+        {
+          "symbol": "npa_av_guess_format",
+          "call_sites": [
+            "0x100BA5D44"
+          ],
+          "old_target": "0x100760550"
+        },
+        {
+          "symbol": "npa_av_probe_input_buffer",
+          "call_sites": [
+            "0x100AC3494"
+          ],
+          "old_target": "0x100760E28"
+        },
+        {
+          "symbol": "npa_av_codec_get_tag",
+          "call_sites": [
+            "0x100AFD0CC",
+            "0x100BA5EF0",
+            "0x100BAB290"
+          ],
+          "old_target": "0x10082D978"
+        },
+        {
+          "symbol": "npa_avio_alloc_context",
+          "call_sites": [
+            "0x100A4C834",
+            "0x100AC3474",
+            "0x100AFC5BC",
+            "0x100B3B708",
+            "0x100BA207C"
+          ],
+          "old_target": "0x100745FF8"
+        },
+        {
+          "symbol": "npa_avio_open2",
+          "call_sites": [
+            "0x100BA60C0",
+            "0x100BA7378",
+            "0x100BA74A0"
+          ],
+          "old_target": "0x100749030"
+        },
+        {
+          "symbol": "npa_avio_read",
+          "call_sites": [
+            "0x100AC31A8"
+          ],
+          "old_target": "0x1007475E0"
+        },
+        {
+          "symbol": "npa_avio_write",
+          "call_sites": [
+            "0x100BA73BC",
+            "0x100BA7540"
+          ],
+          "old_target": "0x100746330"
+        },
+        {
+          "symbol": "npa_avio_flush",
+          "call_sites": [
+            "0x100B3B9C4",
+            "0x100BA5FA4",
+            "0x100BA7398",
+            "0x100BA751C"
+          ],
+          "old_target": "0x1007464B4"
+        },
+        {
+          "symbol": "npa_avio_seek",
+          "call_sites": [
+            "0x100AC31BC"
+          ],
+          "old_target": "0x100746510"
+        },
+        {
+          "symbol": "npa_avio_size",
+          "call_sites": [
+            "0x100A55218",
+            "0x100AFE540",
+            "0x100BA5A8C"
+          ],
+          "old_target": "0x100746B08"
+        },
+        {
+          "symbol": "npa_avio_close",
+          "call_sites": [
+            "0x100BA73CC",
+            "0x100BA7550"
+          ],
+          "old_target": "0x100749110"
+        },
+        {
+          "symbol": "npa_avio_closep",
+          "call_sites": [
+            "0x100BA3C54",
+            "0x100BA7404"
+          ],
+          "old_target": "0x100748B3C"
+        },
+        {
+          "symbol": "npa_avio_open_dyn_buf",
+          "call_sites": [
+            "0x100AFB49C",
+            "0x100BA5F48",
+            "0x100BA6028",
+            "0x100BA73D8",
+            "0x100BA755C"
+          ],
+          "old_target": "0x1007493F8"
+        },
+        {
+          "symbol": "npa_avio_close_dyn_buf",
+          "call_sites": [
+            "0x100AFB4C0",
+            "0x100BA73AC",
+            "0x100BA7530"
+          ],
+          "old_target": "0x100749740"
+        },
+        {
+          "symbol": "npa_avio_wl32",
+          "call_sites": [
+            "0x100BA74C8",
+            "0x100BA74D8",
+            "0x100BA74F4",
+            "0x100BA7504"
+          ],
+          "old_target": "0x100746BDC"
+        },
+        {
+          "symbol": "npa_avio_wb32",
+          "call_sites": [
+            "0x100BA74B8",
+            "0x100BA74E4"
+          ],
+          "old_target": "0x100746C9C"
+        },
+        {
+          "symbol": "npa_av_find_default_stream_index",
+          "call_sites": [
+            "0x100A55774",
+            "0x100AFBC74",
+            "0x100AFE1E4",
+            "0x100AFE478"
+          ],
+          "old_target": "0x10082BB18"
+        },
+        {
+          "symbol": "npa_av_index_search_timestamp",
+          "call_sites": [
+            "0x100AFBCEC"
+          ],
+          "old_target": "0x10082C3CC"
+        },
+        {
+          "symbol": "npa_avformat_close_input",
+          "call_sites": [
+            "0x100A4FCC4",
+            "0x100AC2B0C",
+            "0x100AFE32C",
+            "0x100BA3BEC"
+          ],
+          "old_target": "0x1008316C4"
+        },
+        {
+          "symbol": "npa_avformat_network_init",
+          "call_sites": [
+            "0x100A998D4"
+          ],
+          "old_target": "0x100832780"
+        },
+        {
+          "symbol": "npa_avcodec_find_decoder",
+          "call_sites": [
+            "0x100A10D74",
+            "0x100A55154",
+            "0x100A90568",
+            "0x100A98F70",
+            "0x100BA2DDC"
+          ],
+          "old_target": "0x10013FB80"
+        },
+        {
+          "symbol": "npa_avcodec_find_encoder",
+          "call_sites": [
+            "0x100A5545C",
+            "0x100BA7054"
+          ],
+          "old_target": "0x10013FAE0"
+        },
+        {
+          "symbol": "npa_avcodec_alloc_context3",
+          "call_sites": [
+            "0x100A10BD0",
+            "0x100A10CE0",
+            "0x100A10D50",
+            "0x100A5515C",
+            "0x100A55468",
+            "0x100A90578",
+            "0x100A98F80",
+            "0x100A99BBC",
+            "0x100AC2D98",
+            "0x100B708FC",
+            "0x100BA2984",
+            "0x100BA2DEC",
+            "0x100BA7060"
+          ],
+          "old_target": "0x1005064B0"
+        },
+        {
+          "symbol": "npa_avcodec_free_context",
+          "call_sites": [
+            "0x100A10B10",
+            "0x100A10E20",
+            "0x100A5528C",
+            "0x100A5550C",
+            "0x100A904B8",
+            "0x100A90528",
+            "0x100A90654",
+            "0x100A906D4",
+            "0x100A98E1C",
+            "0x100A98F2C",
+            "0x100A9907C",
+            "0x100A99D28",
+            "0x100AC2F10",
+            "0x100B3B5C4",
+            "0x100B70764",
+            "0x100B70890",
+            "0x100BA29FC",
+            "0x100BA3C8C",
+            "0x100BA3CA0",
+            "0x100BA5B48",
+            "0x100BA710C"
+          ],
+          "old_target": "0x100506500"
+        },
+        {
+          "symbol": "npa_avcodec_open2",
+          "call_sites": [
+            "0x100A10DB0",
+            "0x100A55180",
+            "0x100A554A0",
+            "0x100A905FC",
+            "0x100A98FC0",
+            "0x100BA2E08",
+            "0x100BA70F8"
+          ],
+          "old_target": "0x100167598"
+        },
+        {
+          "symbol": "npa_avcodec_close",
+          "call_sites": [
+            "0x100A55284",
+            "0x100BA32D4",
+            "0x100BA3C84",
+            "0x100BA3C98",
+            "0x100BA5B40"
+          ],
+          "old_target": "0x1011022EC"
+        },
+        {
+          "symbol": "npa_avcodec_send_packet",
+          "call_sites": [
+            "0x100A5524C",
+            "0x100A55338",
+            "0x100A9084C",
+            "0x100A90878",
+            "0x100A9927C",
+            "0x100A992A8",
+            "0x100BA61A8"
+          ],
+          "old_target": "0x1001FD8BC"
+        },
+        {
+          "symbol": "npa_avcodec_receive_frame",
+          "call_sites": [
+            "0x100A55258",
+            "0x100A5534C",
+            "0x100A908D0",
+            "0x100A99334",
+            "0x100BA61C0",
+            "0x100BA6440"
+          ],
+          "old_target": "0x1001FE3C8"
+        },
+        {
+          "symbol": "npa_avcodec_flush_buffers",
+          "call_sites": [
+            "0x100A90B8C",
+            "0x100A9969C",
+            "0x100BA5B34"
+          ],
+          "old_target": "0x1001680A4"
+        },
+        {
+          "symbol": "npa_avcodec_send_frame",
+          "call_sites": [
+            "0x100A554C0",
+            "0x100BA63C8"
+          ],
+          "old_target": "0x10023F3E0"
+        },
+        {
+          "symbol": "npa_avcodec_receive_packet",
+          "call_sites": [
+            "0x100A554CC",
+            "0x100BA63F4"
+          ],
+          "old_target": "0x10023F9F4"
+        },
+        {
+          "symbol": "npa_avcodec_fill_audio_frame",
+          "call_sites": [
+            "0x100BA63B8"
+          ],
+          "old_target": "0x1005F0010"
+        },
+        {
+          "symbol": "npa_avcodec_decode_subtitle2",
+          "call_sites": [
+            "0x100A11C78"
+          ],
+          "old_target": "0x1001FE6A0"
+        },
+        {
+          "symbol": "npa_avcodec_get_name",
+          "call_sites": [
+            "0x100A4CEF0",
+            "0x100AFD0A0",
+            "0x100BAB270"
+          ],
+          "old_target": "0x1005F02FC"
+        },
+        {
+          "symbol": "npa_avcodec_descriptor_get",
+          "call_sites": [
+            "0x100A4CEDC",
+            "0x100AC2D4C",
+            "0x100AFD074",
+            "0x100BAB25C"
+          ],
+          "old_target": "0x1001D596C"
+        },
+        {
+          "symbol": "npa_avcodec_parameters_alloc",
+          "call_sites": [
+            "0x100A10D80",
+            "0x100A90584",
+            "0x100A98F8C",
+            "0x100A99BD0",
+            "0x100B70904"
+          ],
+          "old_target": "0x1001D5A04"
+        },
+        {
+          "symbol": "npa_avcodec_parameters_free",
+          "call_sites": [
+            "0x100A10DA0",
+            "0x100A905A8",
+            "0x100A98FB0",
+            "0x100A99BF4",
+            "0x100B70928"
+          ],
+          "old_target": "0x1001D5A74"
+        },
+        {
+          "symbol": "npa_avcodec_parameters_copy",
+          "call_sites": [
+            "0x100A99BE0",
+            "0x100AFDB68",
+            "0x100BA27EC",
+            "0x100BA5E50"
+          ],
+          "old_target": "0x1001D5AEC"
+        },
+        {
+          "symbol": "npa_avcodec_parameters_from_context",
+          "call_sites": [
+            "0x100A10D8C",
+            "0x100A90594",
+            "0x100A98F9C",
+            "0x100B70914",
+            "0x100BA5E34"
+          ],
+          "old_target": "0x1001D5BD8"
+        },
+        {
+          "symbol": "npa_avcodec_parameters_to_context",
+          "call_sites": [
+            "0x100A10D98",
+            "0x100A5516C",
+            "0x100A905A0",
+            "0x100A98FA8",
+            "0x100A99BEC",
+            "0x100AC2DA4",
+            "0x100B70920",
+            "0x100BA2990",
+            "0x100BA2DF8"
+          ],
+          "old_target": "0x1001D5D68"
+        },
+        {
+          "symbol": "npa_av_bsf_init",
+          "call_sites": [
+            "0x100AFDB70",
+            "0x100BA27F4"
+          ],
+          "old_target": "0x1001777FC"
+        },
+        {
+          "symbol": "npa_av_bsf_flush",
+          "call_sites": [
+            "0x100AFE620"
+          ],
+          "old_target": "0x10017796C"
+        },
+        {
+          "symbol": "npa_av_bsf_free",
+          "call_sites": [
+            "0x100AFE30C",
+            "0x100BA3C30"
+          ],
+          "old_target": "0x100177684"
+        },
+        {
+          "symbol": "npa_av_bsf_send_packet",
+          "call_sites": [
+            "0x100AFE828",
+            "0x100BA680C"
+          ],
+          "old_target": "0x1001779B0"
+        },
+        {
+          "symbol": "npa_av_bsf_receive_packet",
+          "call_sites": [
+            "0x100AFE83C",
+            "0x100BA6820"
+          ],
+          "old_target": "0x100177A70"
+        },
+        {
+          "symbol": "npa_av_bsf_alloc",
+          "call_sites": [
+            "0x100AFDB54",
+            "0x100BA27DC"
+          ],
+          "old_target": "0x100177724"
+        },
+        {
+          "symbol": "npa_av_bsf_get_by_name",
+          "call_sites": [
+            "0x100AFDB48",
+            "0x100BA27D0"
+          ],
+          "old_target": "0x100174B2C"
+        },
+        {
+          "symbol": "npa_av_init_packet",
+          "call_sites": [
+            "0x100A11A58",
+            "0x100A4F25C",
+            "0x100A4F67C",
+            "0x100A552F8",
+            "0x100A554AC",
+            "0x100A90798",
+            "0x100A991F4",
+            "0x100AC2FB4",
+            "0x100AC3674",
+            "0x100AFD2F0",
+            "0x100AFD764",
+            "0x100AFE830",
+            "0x100AFED84",
+            "0x100B3B928",
+            "0x100BA256C",
+            "0x100BA6104",
+            "0x100BA63E0",
+            "0x100BA67A4",
+            "0x100BA6968",
+            "0x100BA6B6C"
+          ],
+          "old_target": "0x100168BF8"
+        },
+        {
+          "symbol": "npa_av_packet_alloc",
+          "call_sites": [
+            "0x100AC2F94",
+            "0x100AC366C",
+            "0x100AFED64"
+          ],
+          "old_target": "0x100168C28"
+        },
+        {
+          "symbol": "npa_av_packet_unref",
+          "call_sites": [
+            "0x100A4F304",
+            "0x100A4F724",
+            "0x100A4F7DC",
+            "0x100A55360",
+            "0x100A554EC",
+            "0x100AC3150",
+            "0x100AC37E0",
+            "0x100AFD4E0",
+            "0x100AFD98C",
+            "0x100AFE848",
+            "0x100AFEE28",
+            "0x100AFEE94",
+            "0x100BA2754",
+            "0x100BA61CC",
+            "0x100BA6814",
+            "0x100BA69A4",
+            "0x100BA6A24",
+            "0x100BA6A2C",
+            "0x100BA6BA4",
+            "0x100BA6CA4",
+            "0x100BA7184"
+          ],
+          "old_target": "0x100168D08"
+        },
+        {
+          "symbol": "npa_av_packet_free",
+          "call_sites": [
+            "0x100AC3168",
+            "0x100AC37E8",
+            "0x100AFEE9C"
+          ],
+          "old_target": "0x100168C60"
+        },
+        {
+          "symbol": "npa_av_new_packet",
+          "call_sites": [
+            "0x100BA6980",
+            "0x100BA6B80"
+          ],
+          "old_target": "0x100168D90"
+        },
+        {
+          "symbol": "npa_av_packet_copy_props",
+          "call_sites": [
+            "0x100BA698C",
+            "0x100BA6B8C"
+          ],
+          "old_target": "0x100169560"
+        },
+        {
+          "symbol": "npa_av_packet_ref",
+          "call_sites": [
+            "0x100A554E4",
+            "0x100BA67B0"
+          ],
+          "old_target": "0x100169674"
+        },
+        {
+          "symbol": "npa_av_packet_move_ref",
+          "call_sites": [
+            "0x100AFE854",
+            "0x100BA69B0",
+            "0x100BA6BB0"
+          ],
+          "old_target": "0x1001697C0"
+        },
+        {
+          "symbol": "npa_av_packet_rescale_ts",
+          "call_sites": [
+            "0x100BA69E4",
+            "0x100BA6C90"
+          ],
+          "old_target": "0x100169970"
+        },
+        {
+          "symbol": "npa_avsubtitle_free",
+          "call_sites": [
+            "0x100A126F4"
+          ],
+          "old_target": "0x1001681E0"
+        },
+        {
+          "symbol": "npa_av_malloc",
+          "call_sites": [
+            "0x100A31C6C",
+            "0x100A99C74",
+            "0x100A99CF4",
+            "0x100ABB830",
+            "0x100AC3450",
+            "0x100AFDA48",
+            "0x100AFDAB8",
+            "0x100AFDAF0",
+            "0x100B1096C",
+            "0x100B3B698",
+            "0x100B70A34",
+            "0x100B71414",
+            "0x100B7148C",
+            "0x100B8E3AC",
+            "0x100BA276C"
+          ],
+          "old_target": "0x10085836C"
+        },
+        {
+          "symbol": "npa_av_mallocz",
+          "call_sites": [
+            "0x100ABB558"
+          ],
+          "old_target": "0x1008586A8"
+        },
+        {
+          "symbol": "npa_av_realloc",
+          "call_sites": [
+            "0x100B8E4E0"
+          ],
+          "old_target": "0x1008583E8"
+        },
+        {
+          "symbol": "npa_av_freep",
+          "call_sites": [
+            "0x100A4FCDC",
+            "0x100A5551C",
+            "0x100ABB650",
+            "0x100AC2B28",
+            "0x100AFD164",
+            "0x100AFD174",
+            "0x100AFDA08",
+            "0x100AFE348",
+            "0x100B3B8CC",
+            "0x100BA3C08",
+            "0x100BA3C7C"
+          ],
+          "old_target": "0x10085851C"
+        },
+        {
+          "symbol": "npa_av_dict_get",
+          "call_sites": [
+            "0x100A4CF18",
+            "0x100AC2D08",
+            "0x100AC2D30",
+            "0x100AFBFD0",
+            "0x100AFCC0C",
+            "0x100AFCC2C",
+            "0x100AFCDE8",
+            "0x100AFCE18",
+            "0x100AFD018",
+            "0x100AFD04C",
+            "0x100AFD1F4",
+            "0x100AFE4E4",
+            "0x100AFEC54",
+            "0x100BA2C54",
+            "0x100BA2CA4",
+            "0x100BAB2AC",
+            "0x100BAB2E0"
+          ],
+          "old_target": "0x10084CEC0"
+        },
+        {
+          "symbol": "npa_av_dict_set",
+          "call_sites": [
+            "0x100A4CC94",
+            "0x100A4CCB0",
+            "0x100AFC680",
+            "0x100AFC69C",
+            "0x100AFE054",
+            "0x100AFE070",
+            "0x100BA2118",
+            "0x100BA2134",
+            "0x100BA5F6C",
+            "0x100BA5F88"
+          ],
+          "old_target": "0x10084D07C"
+        },
+        {
+          "symbol": "npa_av_dict_free",
+          "call_sites": [
+            "0x100A4DE08",
+            "0x100AFC6C8",
+            "0x100AFC750",
+            "0x100AFE0BC",
+            "0x100AFE100",
+            "0x100BA2184",
+            "0x100BA5FAC"
+          ],
+          "old_target": "0x10084D4A0"
+        },
+        {
+          "symbol": "npa_av_dict_copy",
+          "call_sites": [
+            "0x100BA5DA8",
+            "0x100BA5F0C"
+          ],
+          "old_target": "0x10084D50C"
+        },
+        {
+          "symbol": "npa_av_frame_alloc",
+          "call_sites": [
+            "0x100A4F1E0",
+            "0x100A4F558",
+            "0x100A5519C",
+            "0x100A553DC",
+            "0x100A908C0",
+            "0x100A90DD8",
+            "0x100A9906C",
+            "0x100BA2E1C",
+            "0x100BA2E48"
+          ],
+          "old_target": "0x100851C8C"
+        },
+        {
+          "symbol": "npa_av_frame_free",
+          "call_sites": [
+            "0x100A4F334",
+            "0x100A4F9C4",
+            "0x100A5527C",
+            "0x100A55524",
+            "0x100A90900",
+            "0x100A90980",
+            "0x100A90ED8",
+            "0x100A98E14",
+            "0x100BA3CA8",
+            "0x100BA3CB0"
+          ],
+          "old_target": "0x100851D34"
+        },
+        {
+          "symbol": "npa_av_frame_unref",
+          "call_sites": [
+            "0x100A4F31C",
+            "0x100A4F7F4",
+            "0x100A55388",
+            "0x100A90ED0"
+          ],
+          "old_target": "0x100851D68"
+        },
+        {
+          "symbol": "npa_av_frame_ref",
+          "call_sites": [
+            "0x100A55270",
+            "0x100A55380",
+            "0x100A90DE4"
+          ],
+          "old_target": "0x100852314"
+        },
+        {
+          "symbol": "npa_av_image_alloc",
+          "call_sites": [
+            "0x100A55408"
+          ],
+          "old_target": "0x100854D8C"
+        },
+        {
+          "symbol": "npa_av_image_fill_arrays",
+          "call_sites": [
+            "0x100A12F0C",
+            "0x100A1333C",
+            "0x100A31C90",
+            "0x100A31FFC",
+            "0x100AD4AB8"
+          ],
+          "old_target": "0x1008556B0"
+        },
+        {
+          "symbol": "npa_av_image_get_buffer_size",
+          "call_sites": [
+            "0x100A12E74",
+            "0x100A132F8",
+            "0x100A31C64"
+          ],
+          "old_target": "0x100855890"
+        },
+        {
+          "symbol": "npa_av_image_copy",
+          "call_sites": [
+            "0x100A12F28",
+            "0x100A99AC4"
+          ],
+          "old_target": "0x1008553EC"
+        },
+        {
+          "symbol": "npa_av_reduce",
+          "call_sites": [
+            "0x100A90640",
+            "0x100A9094C",
+            "0x100AFD1C4"
+          ],
+          "old_target": "0x10085DB0C"
+        },
+        {
+          "symbol": "npa_av_rescale_q",
+          "call_sites": [
+            "0x100BA6280",
+            "0x100BA7C88"
+          ],
+          "old_target": "0x10085743C"
+        },
+        {
+          "symbol": "npa_av_log2",
+          "call_sites": [
+            "0x100A64284"
+          ],
+          "old_target": "0x100855F28"
+        },
+        {
+          "symbol": "npa_av_get_bytes_per_sample",
+          "call_sites": [
+            "0x100A43AA4",
+            "0x100A43BD4",
+            "0x100A43CA0",
+            "0x100A44950",
+            "0x100A44A4C",
+            "0x100A44C64",
+            "0x100A44C90",
+            "0x100A44CEC",
+            "0x100A451D8",
+            "0x100A723A0",
+            "0x100A727E4",
+            "0x100A7293C",
+            "0x100A72C10",
+            "0x100A9949C",
+            "0x100AFCD4C",
+            "0x100AFCD70",
+            "0x100B70DB4",
+            "0x100B70E1C",
+            "0x100B71670",
+            "0x100B719FC",
+            "0x100B71A5C",
+            "0x100B71D30"
+          ],
+          "old_target": "0x10085E1F0"
+        },
+        {
+          "symbol": "npa_av_sample_fmt_is_planar",
+          "call_sites": [
+            "0x100A44968",
+            "0x100A4497C",
+            "0x100A44A04",
+            "0x100A45178",
+            "0x100A727C8",
+            "0x100A993B8",
+            "0x100B109A4",
+            "0x100B10AA8"
+          ],
+          "old_target": "0x10085E21C"
+        },
+        {
+          "symbol": "npa_av_samples_get_buffer_size",
+          "call_sites": [
+            "0x100A727A8",
+            "0x100A99394",
+            "0x100BA62A0",
+            "0x100BA6398"
+          ],
+          "old_target": "0x10085E244"
+        },
+        {
+          "symbol": "npa_av_get_default_channel_layout",
+          "call_sites": [
+            "0x100A43A48",
+            "0x100A441C4",
+            "0x100A721B0",
+            "0x100A99358",
+            "0x100B71334",
+            "0x100BA70D0"
+          ],
+          "old_target": "0x10084B56C"
+        },
+        {
+          "symbol": "npa_av_get_channel_layout_channel_index",
+          "call_sites": [
+            "0x100A7289C",
+            "0x100A72A64",
+            "0x100ACE514",
+            "0x100ACE524",
+            "0x100ACE54C",
+            "0x100ACE58C",
+            "0x100B71638"
+          ],
+          "old_target": "0x10084B5A4"
+        },
+        {
+          "symbol": "npa_av_opt_set",
+          "call_sites": [
+            "0x100BA6D44",
+            "0x100BA6D7C",
+            "0x100BA6D98"
+          ],
+          "old_target": "0x10085944C"
+        },
+        {
+          "symbol": "npa_av_gettime",
+          "call_sites": [
+            "0x100AB4490",
+            "0x100AB451C",
+            "0x100AB456C",
+            "0x100AB45F4"
+          ],
+          "old_target": "0x1008649A8"
+        },
+        {
+          "symbol": "npa_av_log_set_level",
+          "call_sites": [
+            "0x100A998DC"
+          ],
+          "old_target": "0x100856A78"
+        },
+        {
+          "symbol": "npa_ff_isom_write_hvcc",
+          "call_sites": [
+            "0x100AFB4B4"
+          ],
+          "old_target": "0x100767794"
+        },
+        {
+          "symbol": "npa_avpriv_mpegaudio_decode_header",
+          "call_sites": [
+            "0x100B70F40"
+          ],
+          "old_target": "0x1004C23E0"
+        }
+      ]
+    },
+    {
+      "id": "ffmpeg-demux",
+      "apis": [
+        {
+          "symbol": "npa_demux_avformat_alloc_context",
+          "call_sites": [
+            "0x100A4C83C",
+            "0x100AFC5C4",
+            "0x100AFDFB0",
+            "0x100AC349C"
+          ],
+          "old_target": "0x1007E6C9C"
+        },
+        {
+          "symbol": "npa_demux_avformat_open_input",
+          "call_sites": [
+            "0x100A4CE28",
+            "0x100AFC6BC",
+            "0x100AFE0A4",
+            "0x100AC2BAC",
+            "0x100AC34C0"
+          ],
+          "old_target": "0x100829570"
+        },
+        {
+          "symbol": "npa_demux_avformat_find_stream_info",
+          "call_sites": [
+            "0x100A4CE38",
+            "0x100AFC728",
+            "0x100AFE0D4",
+            "0x100AC34D0"
+          ],
+          "old_target": "0x10082E6F4"
+        },
+        {
+          "symbol": "npa_demux_av_read_frame",
+          "call_sites": [
+            "0x100A55304",
+            "0x100AFD310",
+            "0x100AFD780",
+            "0x100AFE758",
+            "0x100AC2FC0",
+            "0x100AC3680"
+          ],
+          "old_target": "0x10082AD18"
+        },
+        {
+          "symbol": "npa_demux_av_seek_frame",
+          "call_sites": [
+            "0x100A552E4",
+            "0x100AFE574",
+            "0x100AFE5E4",
+            "0x100AFE5FC"
+          ],
+          "old_target": "0x10082CFF8"
+        },
+        {
+          "symbol": "npa_demux_avformat_close_input",
+          "call_sites": [
+            "0x100A4FCC4",
+            "0x100AFE32C",
+            "0x100AC2B0C"
+          ],
+          "old_target": "0x1008316C4"
+        },
+        {
+          "symbol": "npa_demux_avformat_free_context",
+          "call_sites": [
+            "0x100A4FCE4"
+          ],
+          "old_target": "0x100829CA8"
+        },
+        {
+          "symbol": "npa_demux_avio_alloc_context",
+          "call_sites": [
+            "0x100A4C834",
+            "0x100AFC5BC",
+            "0x100AC3474"
+          ],
+          "old_target": "0x100745FF8"
+        },
+        {
+          "symbol": "npa_demux_avio_size",
+          "call_sites": [
+            "0x100A55218",
+            "0x100AFE540"
+          ],
+          "old_target": "0x100746B08"
+        },
+        {
+          "symbol": "npa_demux_av_index_search_timestamp",
+          "call_sites": [
+            "0x100AFBCEC"
+          ],
+          "old_target": "0x10082C3CC"
+        },
+        {
+          "symbol": "npa_demux_avformat_seek_file",
+          "call_sites": [
+            "0x100AC3620"
+          ],
+          "old_target": "0x10082D500"
+        },
+        {
+          "symbol": "npa_demux_av_find_input_format",
+          "call_sites": [
+            "0x100AC341C"
+          ],
+          "old_target": "0x100760888"
+        },
+        {
+          "symbol": "npa_demux_av_probe_input_buffer",
+          "call_sites": [
+            "0x100AC3494"
+          ],
+          "old_target": "0x100760E28"
+        },
+        {
+          "symbol": "npa_demux_avio_read",
+          "call_sites": [
+            "0x100AC31A8"
+          ],
+          "old_target": "0x1007475E0"
+        },
+        {
+          "symbol": "npa_demux_avio_seek",
+          "call_sites": [
+            "0x100AC31BC"
+          ],
+          "old_target": "0x100746510"
+        }
+      ]
+    },
+    {
+      "id": "ffmpeg-subdecode",
+      "apis": [
+        {
+          "symbol": "npa_subdec_avcodec_alloc_context3",
+          "call_sites": [
+            "0x100A10BD0",
+            "0x100A10CE0",
+            "0x100A10D50",
+            "0x100AC2D98"
+          ],
+          "old_target": "0x1005064B0"
+        },
+        {
+          "symbol": "npa_subdec_avcodec_free_context",
+          "call_sites": [
+            "0x100A10B10",
+            "0x100A10E20",
+            "0x100AC2F10"
+          ],
+          "old_target": "0x100506500"
+        },
+        {
+          "symbol": "npa_subdec_avcodec_find_decoder",
+          "call_sites": [
+            "0x100A10D74"
+          ],
+          "old_target": "0x10013FB80"
+        },
+        {
+          "symbol": "npa_subdec_avcodec_open2",
+          "call_sites": [
+            "0x100A10DB0"
+          ],
+          "old_target": "0x100167598"
+        },
+        {
+          "symbol": "npa_subdec_avcodec_parameters_alloc",
+          "call_sites": [
+            "0x100A10D80"
+          ],
+          "old_target": "0x1001D5A04"
+        },
+        {
+          "symbol": "npa_subdec_avcodec_parameters_free",
+          "call_sites": [
+            "0x100A10DA0"
+          ],
+          "old_target": "0x1001D5A74"
+        },
+        {
+          "symbol": "npa_subdec_avcodec_parameters_from_context",
+          "call_sites": [
+            "0x100A10D8C"
+          ],
+          "old_target": "0x1001D5BD8"
+        },
+        {
+          "symbol": "npa_subdec_avcodec_parameters_to_context",
+          "call_sites": [
+            "0x100A10D98",
+            "0x100AC2DA4"
+          ],
+          "old_target": "0x1001D5D68"
+        },
+        {
+          "symbol": "npa_subdec_avcodec_decode_subtitle2",
+          "call_sites": [
+            "0x100A11C78"
+          ],
+          "old_target": "0x1001FE6A0"
+        },
+        {
+          "symbol": "npa_subdec_avsubtitle_free",
+          "call_sites": [
+            "0x100A126F4"
+          ],
+          "old_target": "0x1001681E0"
+        }
+      ]
+    },
+    {
+      "id": "ffmpeg-codec",
+      "apis": [
+        {
+          "symbol": "npa_codec_avcodec_alloc_context3",
+          "call_sites": [
+            "0x100A90578",
+            "0x100A98F80",
+            "0x100A5515C",
+            "0x100A99BBC"
+          ],
+          "old_target": "0x1005064B0"
+        },
+        {
+          "symbol": "npa_codec_avcodec_free_context",
+          "call_sites": [
+            "0x100A904B8",
+            "0x100A90528",
+            "0x100A90654",
+            "0x100A906D4",
+            "0x100A98E1C",
+            "0x100A98F2C",
+            "0x100A9907C",
+            "0x100A5528C",
+            "0x100A99D28",
+            "0x100B3B5C4",
+            "0x100B70890"
+          ],
+          "old_target": "0x100506500"
+        },
+        {
+          "symbol": "npa_codec_avcodec_find_decoder",
+          "call_sites": [
+            "0x100A90568",
+            "0x100A98F70",
+            "0x100A55154"
+          ],
+          "old_target": "0x10013FB80"
+        },
+        {
+          "symbol": "npa_codec_avcodec_open2",
+          "call_sites": [
+            "0x100A905FC",
+            "0x100A98FC0",
+            "0x100A55180"
+          ],
+          "old_target": "0x100167598"
+        },
+        {
+          "symbol": "npa_codec_avcodec_close",
+          "call_sites": [
+            "0x100A55284"
+          ],
+          "old_target": "0x1011022EC"
+        },
+        {
+          "symbol": "npa_codec_avcodec_flush_buffers",
+          "call_sites": [
+            "0x100A90B8C",
+            "0x100A9969C"
+          ],
+          "old_target": "0x1001680A4"
+        },
+        {
+          "symbol": "npa_codec_avcodec_parameters_alloc",
+          "call_sites": [
+            "0x100A90584",
+            "0x100A98F8C",
+            "0x100B70904"
+          ],
+          "old_target": "0x1001D5A04"
+        },
+        {
+          "symbol": "npa_codec_avcodec_parameters_free",
+          "call_sites": [
+            "0x100A905A8",
+            "0x100A98FB0",
+            "0x100B70928"
+          ],
+          "old_target": "0x1001D5A74"
+        },
+        {
+          "symbol": "npa_codec_avcodec_parameters_from_context",
+          "call_sites": [
+            "0x100A90594",
+            "0x100A98F9C",
+            "0x100B70914"
+          ],
+          "old_target": "0x1001D5BD8"
+        },
+        {
+          "symbol": "npa_codec_avcodec_parameters_to_context",
+          "call_sites": [
+            "0x100A905A0",
+            "0x100A98FA8",
+            "0x100A5516C"
+          ],
+          "old_target": "0x1001D5D68"
+        },
+        {
+          "symbol": "npa_codec_avcodec_send_packet",
+          "call_sites": [
+            "0x100A9084C",
+            "0x100A90878",
+            "0x100A9927C",
+            "0x100A992A8",
+            "0x100A5524C",
+            "0x100A55338"
+          ],
+          "old_target": "0x1001FD8BC"
+        },
+        {
+          "symbol": "npa_codec_avcodec_receive_frame",
+          "call_sites": [
+            "0x100A908D0",
+            "0x100A99334",
+            "0x100A55258",
+            "0x100A5534C"
+          ],
+          "old_target": "0x1001FE3C8"
+        }
+      ]
+    },
+    {
+      "id": "ffmpeg-hls448",
+      "apis": [
+        {
+          "symbol": "npa_hls_av_bsf_alloc",
+          "call_sites": [
+            "0x100BA27DC"
+          ],
+          "old_target": "0x100177724"
+        },
+        {
+          "symbol": "npa_hls_av_bsf_free",
+          "call_sites": [
+            "0x100BA3C30"
+          ],
+          "old_target": "0x100177684"
+        },
+        {
+          "symbol": "npa_hls_av_bsf_get_by_name",
+          "call_sites": [
+            "0x100BA27D0"
+          ],
+          "old_target": "0x100174B2C"
+        },
+        {
+          "symbol": "npa_hls_av_bsf_init",
+          "call_sites": [
+            "0x100BA27F4"
+          ],
+          "old_target": "0x1001777FC"
+        },
+        {
+          "symbol": "npa_hls_av_bsf_receive_packet",
+          "call_sites": [
+            "0x100BA6820"
+          ],
+          "old_target": "0x100177A70"
+        },
+        {
+          "symbol": "npa_hls_av_bsf_send_packet",
+          "call_sites": [
+            "0x100BA680C"
+          ],
+          "old_target": "0x1001779B0"
+        },
+        {
+          "symbol": "npa_hls_av_codec_get_tag",
+          "call_sites": [
+            "0x100BA5EF0"
+          ],
+          "old_target": "0x10082D978"
+        },
+        {
+          "symbol": "npa_hls_av_dict_copy",
+          "call_sites": [
+            "0x100BA5DA8",
+            "0x100BA5F0C"
+          ],
+          "old_target": "0x10084D50C"
+        },
+        {
+          "symbol": "npa_hls_av_dict_free",
+          "call_sites": [
+            "0x100BA2184",
+            "0x100BA5FAC"
+          ],
+          "old_target": "0x10084D4A0"
+        },
+        {
+          "symbol": "npa_hls_av_dict_get",
+          "call_sites": [
+            "0x100BA2C54",
+            "0x100BA2CA4"
+          ],
+          "old_target": "0x10084CEC0"
+        },
+        {
+          "symbol": "npa_hls_av_dict_set",
+          "call_sites": [
+            "0x100BA2118",
+            "0x100BA2134",
+            "0x100BA5F6C",
+            "0x100BA5F88"
+          ],
+          "old_target": "0x10084D07C"
+        },
+        {
+          "symbol": "npa_hls_av_frame_alloc",
+          "call_sites": [
+            "0x100BA2E1C",
+            "0x100BA2E48"
+          ],
+          "old_target": "0x100851C8C"
+        },
+        {
+          "symbol": "npa_hls_av_frame_free",
+          "call_sites": [
+            "0x100BA3CA8",
+            "0x100BA3CB0"
+          ],
+          "old_target": "0x100851D34"
+        },
+        {
+          "symbol": "npa_hls_av_freep",
+          "call_sites": [
+            "0x100BA3C08",
+            "0x100BA3C7C"
+          ],
+          "old_target": "0x10085851C"
+        },
+        {
+          "symbol": "npa_hls_av_get_default_channel_layout",
+          "call_sites": [
+            "0x100BA70D0"
+          ],
+          "old_target": "0x10084B56C"
+        },
+        {
+          "symbol": "npa_hls_av_guess_format",
+          "call_sites": [
+            "0x100BA5D44"
+          ],
+          "old_target": "0x100760550"
+        },
+        {
+          "symbol": "npa_hls_av_init_packet",
+          "call_sites": [
+            "0x100BA256C",
+            "0x100BA6104",
+            "0x100BA63E0",
+            "0x100BA67A4",
+            "0x100BA6968",
+            "0x100BA6B6C"
+          ],
+          "old_target": "0x100168BF8"
+        },
+        {
+          "symbol": "npa_hls_av_malloc",
+          "call_sites": [
+            "0x100BA276C"
+          ],
+          "old_target": "0x10085836C"
+        },
+        {
+          "symbol": "npa_hls_av_new_packet",
+          "call_sites": [
+            "0x100BA6980",
+            "0x100BA6B80"
+          ],
+          "old_target": "0x100168D90"
+        },
+        {
+          "symbol": "npa_hls_av_opt_set",
+          "call_sites": [
+            "0x100BA6D44",
+            "0x100BA6D7C",
+            "0x100BA6D98"
+          ],
+          "old_target": "0x10085944C"
+        },
+        {
+          "symbol": "npa_hls_av_packet_copy_props",
+          "call_sites": [
+            "0x100BA698C",
+            "0x100BA6B8C"
+          ],
+          "old_target": "0x100169560"
+        },
+        {
+          "symbol": "npa_hls_av_packet_move_ref",
+          "call_sites": [
+            "0x100BA69B0",
+            "0x100BA6BB0"
+          ],
+          "old_target": "0x1001697C0"
+        },
+        {
+          "symbol": "npa_hls_av_packet_ref",
+          "call_sites": [
+            "0x100BA67B0"
+          ],
+          "old_target": "0x100169674"
+        },
+        {
+          "symbol": "npa_hls_av_packet_rescale_ts",
+          "call_sites": [
+            "0x100BA69E4",
+            "0x100BA6C90"
+          ],
+          "old_target": "0x100169970"
+        },
+        {
+          "symbol": "npa_hls_av_packet_unref",
+          "call_sites": [
+            "0x100BA2754",
+            "0x100BA61CC",
+            "0x100BA6814",
+            "0x100BA69A4",
+            "0x100BA6A24",
+            "0x100BA6A2C",
+            "0x100BA6BA4",
+            "0x100BA6CA4"
+          ],
+          "old_target": "0x100168D08"
+        },
+        {
+          "symbol": "npa_hls_av_read_frame",
+          "call_sites": [
+            "0x100BA2580",
+            "0x100BA6110"
+          ],
+          "old_target": "0x10082AD18"
+        },
+        {
+          "symbol": "npa_hls_av_rescale_q",
+          "call_sites": [
+            "0x100BA6280"
+          ],
+          "old_target": "0x10085743C"
+        },
+        {
+          "symbol": "npa_hls_av_samples_get_buffer_size",
+          "call_sites": [
+            "0x100BA62A0",
+            "0x100BA6398"
+          ],
+          "old_target": "0x10085E244"
+        },
+        {
+          "symbol": "npa_hls_av_seek_frame",
+          "call_sites": [
+            "0x100BA5AB8",
+            "0x100BA5B10",
+            "0x100BA5B28"
+          ],
+          "old_target": "0x10082CFF8"
+        },
+        {
+          "symbol": "npa_hls_av_write_frame",
+          "call_sites": [
+            "0x100BA6A1C",
+            "0x100BA6C9C",
+            "0x100BA738C",
+            "0x100BA73F8",
+            "0x100BA7510"
+          ],
+          "old_target": "0x1007CA51C"
+        },
+        {
+          "symbol": "npa_hls_av_write_trailer",
+          "call_sites": [
+            "0x100BA5D00"
+          ],
+          "old_target": "0x1007CA894"
+        },
+        {
+          "symbol": "npa_hls_avcodec_alloc_context3",
+          "call_sites": [
+            "0x100BA2984",
+            "0x100BA2DEC",
+            "0x100BA7060"
+          ],
+          "old_target": "0x1005064B0"
+        },
+        {
+          "symbol": "npa_hls_avcodec_close",
+          "call_sites": [
+            "0x100BA32D4",
+            "0x100BA3C84",
+            "0x100BA3C98",
+            "0x100BA5B40"
+          ],
+          "old_target": "0x1011022EC"
+        },
+        {
+          "symbol": "npa_hls_avcodec_fill_audio_frame",
+          "call_sites": [
+            "0x100BA63B8"
+          ],
+          "old_target": "0x1005F0010"
+        },
+        {
+          "symbol": "npa_hls_avcodec_find_decoder",
+          "call_sites": [
+            "0x100BA2DDC"
+          ],
+          "old_target": "0x10013FB80"
+        },
+        {
+          "symbol": "npa_hls_avcodec_find_encoder",
+          "call_sites": [
+            "0x100BA7054"
+          ],
+          "old_target": "0x10013FAE0"
+        },
+        {
+          "symbol": "npa_hls_avcodec_flush_buffers",
+          "call_sites": [
+            "0x100BA5B34"
+          ],
+          "old_target": "0x1001680A4"
+        },
+        {
+          "symbol": "npa_hls_avcodec_free_context",
+          "call_sites": [
+            "0x100BA29FC",
+            "0x100BA3C8C",
+            "0x100BA3CA0",
+            "0x100BA5B48",
+            "0x100BA710C"
+          ],
+          "old_target": "0x100506500"
+        },
+        {
+          "symbol": "npa_hls_avcodec_open2",
+          "call_sites": [
+            "0x100BA2E08",
+            "0x100BA70F8"
+          ],
+          "old_target": "0x100167598"
+        },
+        {
+          "symbol": "npa_hls_avcodec_parameters_copy",
+          "call_sites": [
+            "0x100BA27EC",
+            "0x100BA5E50"
+          ],
+          "old_target": "0x1001D5AEC"
+        },
+        {
+          "symbol": "npa_hls_avcodec_parameters_from_context",
+          "call_sites": [
+            "0x100BA5E34"
+          ],
+          "old_target": "0x1001D5BD8"
+        },
+        {
+          "symbol": "npa_hls_avcodec_parameters_to_context",
+          "call_sites": [
+            "0x100BA2990",
+            "0x100BA2DF8"
+          ],
+          "old_target": "0x1001D5D68"
+        },
+        {
+          "symbol": "npa_hls_avcodec_receive_frame",
+          "call_sites": [
+            "0x100BA61C0",
+            "0x100BA6440"
+          ],
+          "old_target": "0x1001FE3C8"
+        },
+        {
+          "symbol": "npa_hls_avcodec_receive_packet",
+          "call_sites": [
+            "0x100BA63F4"
+          ],
+          "old_target": "0x10023F9F4"
+        },
+        {
+          "symbol": "npa_hls_avcodec_send_frame",
+          "call_sites": [
+            "0x100BA63C8"
+          ],
+          "old_target": "0x10023F3E0"
+        },
+        {
+          "symbol": "npa_hls_avcodec_send_packet",
+          "call_sites": [
+            "0x100BA61A8"
+          ],
+          "old_target": "0x1001FD8BC"
+        },
+        {
+          "symbol": "npa_hls_avformat_alloc_context",
+          "call_sites": [
+            "0x100BA2084"
+          ],
+          "old_target": "0x1007E6C9C"
+        },
+        {
+          "symbol": "npa_hls_avformat_alloc_output_context2",
+          "call_sites": [
+            "0x100BA5D60"
+          ],
+          "old_target": "0x1007C90A4"
+        },
+        {
+          "symbol": "npa_hls_avformat_close_input",
+          "call_sites": [
+            "0x100BA3BEC"
+          ],
+          "old_target": "0x1008316C4"
+        },
+        {
+          "symbol": "npa_hls_avformat_find_stream_info",
+          "call_sites": [
+            "0x100BA21A0"
+          ],
+          "old_target": "0x10082E6F4"
+        },
+        {
+          "symbol": "npa_hls_avformat_free_context",
+          "call_sites": [
+            "0x100BA3C5C",
+            "0x100BA5D08"
+          ],
+          "old_target": "0x100829CA8"
+        },
+        {
+          "symbol": "npa_hls_avformat_init_output",
+          "call_sites": [
+            "0x100BA5F94"
+          ],
+          "old_target": "0x1007C91F0"
+        },
+        {
+          "symbol": "npa_hls_avformat_new_stream",
+          "call_sites": [
+            "0x100BA5DF0"
+          ],
+          "old_target": "0x1008317A0"
+        },
+        {
+          "symbol": "npa_hls_avformat_open_input",
+          "call_sites": [
+            "0x100BA2168"
+          ],
+          "old_target": "0x100829570"
+        },
+        {
+          "symbol": "npa_hls_avformat_write_header",
+          "call_sites": [
+            "0x100BA5FBC"
+          ],
+          "old_target": "0x1007C9A74"
+        },
+        {
+          "symbol": "npa_hls_avio_alloc_context",
+          "call_sites": [
+            "0x100BA207C"
+          ],
+          "old_target": "0x100745FF8"
+        },
+        {
+          "symbol": "npa_hls_avio_close",
+          "call_sites": [
+            "0x100BA73CC",
+            "0x100BA7550"
+          ],
+          "old_target": "0x100749110"
+        },
+        {
+          "symbol": "npa_hls_avio_close_dyn_buf",
+          "call_sites": [
+            "0x100BA73AC",
+            "0x100BA7530"
+          ],
+          "old_target": "0x100749740"
+        },
+        {
+          "symbol": "npa_hls_avio_closep",
+          "call_sites": [
+            "0x100BA3C54",
+            "0x100BA7404"
+          ],
+          "old_target": "0x100748B3C"
+        },
+        {
+          "symbol": "npa_hls_avio_flush",
+          "call_sites": [
+            "0x100BA5FA4",
+            "0x100BA7398",
+            "0x100BA751C"
+          ],
+          "old_target": "0x1007464B4"
+        },
+        {
+          "symbol": "npa_hls_avio_open2",
+          "call_sites": [
+            "0x100BA60C0",
+            "0x100BA7378",
+            "0x100BA74A0"
+          ],
+          "old_target": "0x100749030"
+        },
+        {
+          "symbol": "npa_hls_avio_open_dyn_buf",
+          "call_sites": [
+            "0x100BA5F48",
+            "0x100BA6028",
+            "0x100BA73D8",
+            "0x100BA755C"
+          ],
+          "old_target": "0x1007493F8"
+        },
+        {
+          "symbol": "npa_hls_avio_size",
+          "call_sites": [
+            "0x100BA5A8C"
+          ],
+          "old_target": "0x100746B08"
+        },
+        {
+          "symbol": "npa_hls_avio_wb32",
+          "call_sites": [
+            "0x100BA74B8",
+            "0x100BA74E4"
+          ],
+          "old_target": "0x100746C9C"
+        },
+        {
+          "symbol": "npa_hls_avio_wl32",
+          "call_sites": [
+            "0x100BA74C8",
+            "0x100BA74D8",
+            "0x100BA74F4",
+            "0x100BA7504"
+          ],
+          "old_target": "0x100746BDC"
+        },
+        {
+          "symbol": "npa_hls_avio_write",
+          "call_sites": [
+            "0x100BA73BC",
+            "0x100BA7540"
+          ],
+          "old_target": "0x100746330"
+        }
+      ]
+    },
+    {
+      "id": "ffmpeg-spdif448",
+      "apis": [
+        {
+          "symbol": "npa_spdif_av_freep",
+          "call_sites": [
+            "0x100B3B8CC"
+          ],
+          "old_target": "0x10085851C"
+        },
+        {
+          "symbol": "npa_spdif_av_init_packet",
+          "call_sites": [
+            "0x100B3B928"
+          ],
+          "old_target": "0x100168BF8"
+        },
+        {
+          "symbol": "npa_spdif_av_malloc",
+          "call_sites": [
+            "0x100B3B698"
+          ],
+          "old_target": "0x10085836C"
+        },
+        {
+          "symbol": "npa_spdif_av_write_frame",
+          "call_sites": [
+            "0x100B3B97C"
+          ],
+          "old_target": "0x1007CA51C"
+        },
+        {
+          "symbol": "npa_spdif_av_write_trailer",
+          "call_sites": [
+            "0x100B3B8AC"
+          ],
+          "old_target": "0x1007CA894"
+        },
+        {
+          "symbol": "npa_spdif_avformat_alloc_output_context2",
+          "call_sites": [
+            "0x100B3B648"
+          ],
+          "old_target": "0x1007C90A4"
+        },
+        {
+          "symbol": "npa_spdif_avformat_free_context",
+          "call_sites": [
+            "0x100B3B8D4"
+          ],
+          "old_target": "0x100829CA8"
+        },
+        {
+          "symbol": "npa_spdif_avformat_new_stream",
+          "call_sites": [
+            "0x100B3B654"
+          ],
+          "old_target": "0x1008317A0"
+        },
+        {
+          "symbol": "npa_spdif_avformat_write_header",
+          "call_sites": [
+            "0x100B3B71C"
+          ],
+          "old_target": "0x1007C9A74"
+        },
+        {
+          "symbol": "npa_spdif_avio_alloc_context",
+          "call_sites": [
+            "0x100B3B708"
+          ],
+          "old_target": "0x100745FF8"
+        },
+        {
+          "symbol": "npa_spdif_avio_flush",
+          "call_sites": [
+            "0x100B3B9C4"
+          ],
+          "old_target": "0x1007464B4"
+        }
+      ]
+    },
+    {
+      "id": "ffmpeg-mjpeg448",
+      "apis": [
+        {
+          "symbol": "npa_mjpeg_av_frame_alloc",
+          "call_sites": [
+            "0x100A553DC"
+          ],
+          "old_target": "0x100851C8C"
+        },
+        {
+          "symbol": "npa_mjpeg_av_frame_free",
+          "call_sites": [
+            "0x100A55524"
+          ],
+          "old_target": "0x100851D34"
+        },
+        {
+          "symbol": "npa_mjpeg_av_freep",
+          "call_sites": [
+            "0x100A5551C"
+          ],
+          "old_target": "0x10085851C"
+        },
+        {
+          "symbol": "npa_mjpeg_av_image_alloc",
+          "call_sites": [
+            "0x100A55408"
+          ],
+          "old_target": "0x100854D8C"
+        },
+        {
+          "symbol": "npa_mjpeg_av_init_packet",
+          "call_sites": [
+            "0x100A554AC"
+          ],
+          "old_target": "0x100168BF8"
+        },
+        {
+          "symbol": "npa_mjpeg_av_packet_ref",
+          "call_sites": [
+            "0x100A554E4"
+          ],
+          "old_target": "0x100169674"
+        },
+        {
+          "symbol": "npa_mjpeg_av_packet_unref",
+          "call_sites": [
+            "0x100A554EC"
+          ],
+          "old_target": "0x100168D08"
+        },
+        {
+          "symbol": "npa_mjpeg_avcodec_alloc_context3",
+          "call_sites": [
+            "0x100A55468"
+          ],
+          "old_target": "0x1005064B0"
+        },
+        {
+          "symbol": "npa_mjpeg_avcodec_find_encoder",
+          "call_sites": [
+            "0x100A5545C"
+          ],
+          "old_target": "0x10013FAE0"
+        },
+        {
+          "symbol": "npa_mjpeg_avcodec_free_context",
+          "call_sites": [
+            "0x100A5550C"
+          ],
+          "old_target": "0x100506500"
+        },
+        {
+          "symbol": "npa_mjpeg_avcodec_open2",
+          "call_sites": [
+            "0x100A554A0"
+          ],
+          "old_target": "0x100167598"
+        },
+        {
+          "symbol": "npa_mjpeg_avcodec_receive_packet",
+          "call_sites": [
+            "0x100A554CC"
+          ],
+          "old_target": "0x10023F9F4"
+        },
+        {
+          "symbol": "npa_mjpeg_avcodec_send_frame",
+          "call_sites": [
+            "0x100A554C0"
+          ],
+          "old_target": "0x10023F3E0"
+        }
+      ]
+    }
+  ],
+  "dylibs": [
+    {
+      "id": "libass",
+      "library_version": "0.17.5",
+      "extra_sites": [
+        {
+          "site": "0x100A108C4",
+          "expected": "0x37000148",
+          "replacement": "0xD503201F"
+        },
+        {
+          "site": "0x100ADA88C",
+          "expected": "0x37000080",
+          "replacement": "0xD503201F"
+        }
+      ],
+      "basename": "LibASSBridge.dylib",
+      "callback": {
+        "app_callback": "0x100A10394",
+        "prototype": "void(int, const char *, va_list, void *)",
+        "va_list_size": 8,
+        "ignored_argument_register": "x3"
+      },
+      "build": {
+        "source": "bridge/npa_ass_bridge.c",
+        "exports": "bridge/bridge.exports",
+        "closure": "build/deps/libass-closure.txt",
+        "include_root": "build/deps/include",
+        "lib_root": "build/deps/lib"
+      },
+      "domains": [
+        "libass"
+      ]
+    },
+    {
+      "id": "ffmpeg",
+      "library_version": "9.0.2",
+      "basename": "LibFFmpegBridge.dylib",
+      "build": {
+        "source": "bridge/npa_ffmpeg_util_bridge.c",
+        "exports": "bridge/ffmpeg-util.exports",
+        "closure": "build/deps/ffmpeg-closure.txt",
+        "include_root": "build/deps/ffmpeg/include",
+        "lib_root": "build/deps/ffmpeg/lib"
+      },
+      "domains": [
+        "libswscale",
+        "libswresample"
+      ],
+      "conflicts": [
+        "ffmpeg-full",
+        "ffmpeg-core902"
+      ]
+    },
+    {
+      "id": "ffmpeg-core",
+      "library_version": "4.4.8",
+      "basename": "LibFFmpegCoreBridge.dylib",
+      "build": {
+        "source": "bridge/npa_ffmpeg_core_bridge.c",
+        "exports": "bridge/ffmpeg-core.exports",
+        "closure": "build/deps/ffmpeg-core-closure.txt",
+        "include_root": "build/deps/ffmpeg-core/include",
+        "lib_root": "build/deps/ffmpeg-core/lib"
+      },
+      "domains": [
+        "ffmpeg-core"
+      ],
+      "conflicts": [
+        "ffmpeg-full",
+        "ffmpeg-core902",
+        "ffmpeg-out448"
+      ]
+    },
+    {
+      "id": "renderer-highbit",
+      "library_version": "1.0",
+      "basename": "LibRendererHighBitBridge.dylib",
+      "build": {
+        "source": "bridge/npa_renderer_highbit_dylib.c",
+        "exports": "bridge/renderer-highbit.exports",
+        "closure": "deps/renderer-highbit-closure.txt",
+        "include_root": "build/deps/ffmpeg-core/include",
+        "lib_root": "build/deps/ffmpeg-core/lib"
+      },
+      "domains": [
+        "renderer-highbit"
+      ]
+    },
+    {
+      "id": "renderer-pp-hdr",
+      "library_version": "1.0",
+      "basename": "LibRendererPPHDRBridge.dylib",
+      "build": {
+        "source": "bridge/npa_renderer_pp_hdr_dylib.c",
+        "exports": "bridge/renderer-pp-hdr.exports",
+        "closure": "deps/renderer-pp-hdr-closure.txt",
+        "include_root": "build/deps/ffmpeg-core/include",
+        "lib_root": "build/deps/ffmpeg-core/lib"
+      },
+      "domains": [
+        "renderer-pp-hdr"
+      ],
+      "extra_sites": [
+        {
+          "site": "0x1009B55C4",
+          "expected": "0x52800A02",
+          "replacement": "0x52800E62"
+        },
+        {
+          "site": "0x1009B5CCC",
+          "expected": "0x52800A02",
+          "replacement": "0x52800E62"
+        },
+        {
+          "site": "0x100B22ED4",
+          "expected": "0x52860EC2",
+          "replacement": "0x52864602"
+        },
+        {
+          "site": "0x100B22ED8",
+          "expected": "0x72A68642",
+          "replacement": "0x72AF0682"
+        },
+        {
+          "site": "0x100B8F070",
+          "expected": "0x39452000",
+          "replacement": "0x52800020"
+        }
+      ]
+    },
+    {
+      "id": "ffmpeg-full",
+      "library_version": "4.4.8",
+      "basename": "LibFFmpegFullBridge.dylib",
+      "build": {
+        "source": "bridge/npa_ffmpeg_full_bridge.c",
+        "exports": "bridge/ffmpeg-full.exports",
+        "closure": "build/deps/ffmpeg-core-closure.txt",
+        "include_root": "build/deps/ffmpeg-core/include",
+        "lib_root": "build/deps/ffmpeg-core/lib"
+      },
+      "domains": [
+        "ffmpeg-core",
+        "libswscale",
+        "libswresample"
+      ],
+      "conflicts": [
+        "ffmpeg",
+        "ffmpeg-core",
+        "ffmpeg-core902",
+        "ffmpeg-out448"
+      ]
+    },
+    {
+      "id": "ffmpeg-core902",
+      "library_version": "9.0.2",
+      "basename": "LibFFmpegCore902Bridge.dylib",
+      "build": {
+        "source": "bridge/npa_ffmpeg_core902_bridge.c",
+        "exports": "bridge/ffmpeg-core902.exports",
+        "closure": "build/deps/ffmpeg-core902-closure.txt",
+        "include_root": "build/deps/ffmpeg-core902/include",
+        "lib_root": "build/deps/ffmpeg-core902/lib"
+      },
+      "domains": [
+        "ffmpeg-demux",
+        "libswscale",
+        "libswresample",
+        "ffmpeg-subdecode",
+        "ffmpeg-codec"
+      ],
+      "conflicts": [
+        "ffmpeg",
+        "ffmpeg-core",
+        "ffmpeg-full"
+      ]
+    },
+    {
+      "id": "ffmpeg-out448",
+      "library_version": "4.4.8",
+      "basename": "LibFFmpegOut448Bridge.dylib",
+      "build": {
+        "source": "bridge/npa_ffmpeg_out448_bridge.c",
+        "exports": "bridge/ffmpeg-out448.exports",
+        "closure": "build/deps/ffmpeg-core-closure.txt",
+        "include_root": "build/deps/ffmpeg-core/include",
+        "lib_root": "build/deps/ffmpeg-core/lib"
+      },
+      "domains": [
+        "ffmpeg-hls448",
+        "ffmpeg-spdif448",
+        "ffmpeg-mjpeg448"
+      ],
+      "conflicts": [
+        "ffmpeg-core",
+        "ffmpeg-full"
+      ]
+    }
+  ]
+}

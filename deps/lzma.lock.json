@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "target": "arm64-apple-ios13.0",
+  "sources": {
+    "lzma": {
+      "version": "26.06",
+      "url": "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-src.tar.xz",
+      "archive_sha256": "a4e374c8f864f51df48c2cfd0e1413ec3b2ea030deae852d6a655402ebb61ac4",
+      "archive_name": "7z2606-src.tar.xz"
+    }
+  },
+  "prefix": "build/deps/lzma",
+  "include_root": "build/deps/lzma/include",
+  "closure": "build/deps/lzma-closure.txt",
+  "verification": "build/deps/lzma-verification.json",
+  "output_archives": [
+    "build/deps/lzma/lib/liblzma7z.a"
+  ],
+  "system_link_args": [
+    "-lbz2",
+    "-framework",
+    "Foundation"
+  ],
+  "patches": [
+    "deps/patches/lzma-open-ex.patch"
+  ],
+  "defines": [
+    "Z7_PPMD_SUPPORT"
+  ],
+  "sources_c": [
+    "7zAlloc.c",
+    "7zArcIn.c",
+    "7zBuf.c",
+    "7zCrc.c",
+    "7zCrcOpt.c",
+    "7zDec.c",
+    "7zStream.c",
+    "Aes.c",
+    "AesOpt.c",
+    "Bcj2.c",
+    "Bra.c",
+    "Bra86.c",
+    "BraIA64.c",
+    "CpuArch.c",
+    "Delta.c",
+    "Lzma2Dec.c",
+    "LzmaDec.c",
+    "Ppmd7.c",
+    "Ppmd7Dec.c",
+    "Sha256.c",
+    "Sha256Opt.c"
+  ],
+  "headers": [
+    "7z.h",
+    "7zAlloc.h",
+    "7zBuf.h",
+    "7zCrc.h",
+    "7zTypes.h",
+    "Aes.h",
+    "Bcj2.h",
+    "Bra.h",
+    "Compiler.h",
+    "CpuArch.h",
+    "Delta.h",
+    "Lzma2Dec.h",
+    "LzmaDec.h",
+    "Ppmd.h",
+    "Ppmd7.h",
+    "Precomp.h",
+    "RotateDefs.h",
+    "Sha256.h"
+  ]
+}

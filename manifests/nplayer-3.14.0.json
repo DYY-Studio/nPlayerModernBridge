@@ -35,6 +35,16 @@
       "site": "0x100AFBD68",
       "expected": "0x52842029",
       "replacement": "0x52846029"
+    },
+    {
+      "site": "0x100A860BC",
+      "expected": "0xAA1A03E3",
+      "replacement": "0xAA1903E3"
+    },
+    {
+      "site": "0x100AE3594",
+      "expected": "0x52800015",
+      "replacement": "0x1400000D"
     }
   ],
   "default_dylibs": [
@@ -2373,6 +2383,33 @@
           "old_target": "0x10023F3E0"
         }
       ]
+    },
+    {
+      "id": "archive",
+      "apis": [
+        {
+          "symbol": "npa_archive_is_extension",
+          "call_sites": [
+            "0x100AE2504",
+            "0x100AE3EF0"
+          ],
+          "old_target": "0x100AE112C"
+        },
+        {
+          "symbol": "npa_archive_url_can_extract",
+          "call_sites": [
+            "0x1009F2C00"
+          ],
+          "old_target": "0x10114CBC0"
+        },
+        {
+          "symbol": "npa_archive_extract_invoke",
+          "call_sites": [
+            "0x100AE5850"
+          ],
+          "old_target": "0x100AE5A80"
+        }
+      ]
     }
   ],
   "dylibs": [
@@ -2572,6 +2609,21 @@
       "conflicts": [
         "ffmpeg-core",
         "ffmpeg-full"
+      ]
+    },
+    {
+      "id": "archive",
+      "library_version": "26.06",
+      "basename": "LibArchiveBridge.dylib",
+      "build": {
+        "source": "bridge/npa_archive_dylib.c",
+        "exports": "bridge/archive.exports",
+        "closure": "build/deps/lzma-closure.txt",
+        "include_root": "build/deps/lzma/include",
+        "lib_root": "build/deps/lzma/lib"
+      },
+      "domains": [
+        "archive"
       ]
     }
   ]

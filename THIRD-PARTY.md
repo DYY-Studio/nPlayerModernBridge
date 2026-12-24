@@ -1,11 +1,12 @@
 # Third-party notices
 
-The release set contains eight bridge dylibs and a host Keystone assembler.
+The release set contains nine bridge dylibs and a host Keystone assembler.
 The sections below identify the third-party code used by each distributed
 binary. The bridge dependencies are built from pinned sources recorded in
 `deps/libass.lock.json` (libass closure), `deps/ffmpeg-util.lock.json` (9.0.3
-scaler/resampler), `deps/ffmpeg-core.lock.json` (the 4.4.9 closure) and
-`deps/ffmpeg-modern.lock.json` (the 9.0.3 core closure).
+scaler/resampler), `deps/ffmpeg-core.lock.json` (the 4.4.9 closure),
+`deps/ffmpeg-modern.lock.json` (the 9.0.3 core closure) and
+`deps/lzma.lock.json` (7-Zip LZMA SDK 26.06 pure-C subset).
 
 The dependency locks and `dev/README.md` identify the exact inputs and build
 configuration. Anyone distributing these binaries is responsible for providing
@@ -110,6 +111,20 @@ and disables grain. The corresponding port source is
 `bridge/npa_renderer_pp_hdr_bridge.c`; the license text is
 [`LICENSES/libplacebo-LGPL-2.1.txt`](LICENSES/libplacebo-LGPL-2.1.txt).
 No libplacebo runtime library is linked.
+
+## `LibArchiveBridge.dylib`
+
+| Library | License | Version | Source |
+| --- | --- | --- | --- |
+| 7-Zip LZMA SDK (selected pure-C `C/` decoder & crypto modules) | Public Domain | 26.06 | https://github.com/ip7z/7zip/releases/tag/26.06 |
+
+The static archive `build/deps/lzma/lib/liblzma7z.a` compiles only the 21
+Public Domain pure-C modules listed in `deps/lzma.lock.json` (no C++ runtime,
+no unRAR code, no BSD-licensed Zstd/XXH64 modules). The build applies
+`deps/patches/lzma-open-ex.patch` to `C/7z.h` and `C/7zArcIn.c` to add
+`SzArEx_OpenEx`, allowing a caller-supplied folder decoder callback (for
+`7zAES` encrypted headers) and a header unpack size limit. `bzip2` is linked
+from the Apple system library (`-lbz2`).
 
 ## Host patching tools
 

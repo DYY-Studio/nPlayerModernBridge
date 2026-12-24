@@ -166,6 +166,7 @@ that default, so list every module you want.
 | `ffmpeg-out` | `LibFFmpegOutBridge.dylib` | `4.4.9` | Optional | FFmpeg 4.4.9 output side (HLS, SPDIF, MJPEG; pair with `ffmpeg-modern`) | `ffmpeg-core`, `ffmpeg-full` |
 | `renderer-highbit` | `LibRendererHighBitBridge.dylib` | `1.0` | Opt-in | Software-decode 10/12/16-bit frame conversion (`x420`/`x422`/`x444`/`sv22`/`sv44`) | — |
 | `renderer-pp-hdr` | `LibRendererPPHDRBridge.dylib` | `1.0` | Opt-in | Post Processing Metal `RGBA16Float` HDR output, selectable scaling kernels, and Debanding | — |
+| `archive` | `LibArchiveBridge.dylib` | `26.06` | Opt-in | `.7z` icon/menu and streaming/`7zAES` extraction; hides unsupported `.iso` Extract action; path-traversal guards | — |
 
 Experimental `renderer-highbit` applies only to software decoding and is
 disabled by default. Experimental `renderer-pp-hdr` targets the Post Processing
@@ -174,6 +175,9 @@ requires iOS 16 or later for extended-range (`CAEDRMetadata`) HDR output. With
 the companion preference UI it supports selectable scaling kernels
 (`Catmull-Rom`, `Mitchell`, `Keys`, `Lanczos2/3`, `B-Spline`, `Spline36/64`),
 anti-aliasing/anti-ringing controls, and optional **Debanding** (off by default).
+Opt-in `archive` adds `.7z` extraction (local and remote streaming, including
+`7zAES` encrypted data and headers) and suppresses the unsupported `.iso`
+Extract menu item.
 
 For higher ASS/SSA animation frame rates,
 **[nPlayerEnhance](https://github.com/DYY-Studio/nPlayerEnhance)** can be used
@@ -205,6 +209,8 @@ uv run npa-patch --dylib libass --dylib ffmpeg-modern --dylib ffmpeg-out "/path/
 uv run npa-patch --dylib libass --dylib ffmpeg-full --dylib renderer-highbit "/path/to/nPlayer_3.13.0.ipa"
 # Add the Post Processing Metal HDR/scaling/debanding bridge (needs PP enabled):
 uv run npa-patch --dylib libass --dylib ffmpeg-full --dylib renderer-pp-hdr "/path/to/nPlayer_3.13.0.ipa"
+# Add 7z archive extraction and hide the unsupported .iso Extract action:
+uv run npa-patch --dylib libass --dylib ffmpeg-full --dylib archive "/path/to/nPlayer_3.13.0.ipa"
 ```
 
 Overlapping FFmpeg selections are rejected before writing an IPA (see the

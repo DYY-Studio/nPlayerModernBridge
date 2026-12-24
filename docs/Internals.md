@@ -27,6 +27,7 @@ carry identical domain/API/site cardinalities):
 | `ffmpeg-out` *(opt-in)* | `LibFFmpegOutBridge.dylib` | FFmpeg `4.4.9` | `ffmpeg-hls` (`66 / 130`), `ffmpeg-spdif` (`11 / 11`), `ffmpeg-mjpeg` (`13 / 13`) = **`90 / 154`** | `0` | Output side: HLS session/muxer, SPDIF, poster MJPEG encoding (pairs with `ffmpeg-modern`) |
 | `renderer-highbit` *(opt-in)* | `LibRendererHighBitBridge.dylib` | `1.0` (app 4.4 frame ABI) | `renderer-highbit` (`1 / 1`) | `0` | Software-decode 10/12/16-bit frame conversion to `x420`/`x422`/`x444`/`sv22`/`sv44` |
 | `renderer-pp-hdr` *(opt-in)* | `LibRendererPPHDRBridge.dylib` | `1.0` (Metal renderer) | `renderer-pp-hdr` (`2 / 2`) | `5` | Post Processing Metal `RGBA16Float` HDR output, scaling kernels, and Debanding |
+| `archive` *(opt-in)* | `LibArchiveBridge.dylib` | 7-Zip LZMA SDK `26.06` | `archive` (`3 / 4`) | `0` | `.7z` detection and streaming/`7zAES` extraction, `.iso` ghost-menu removal, path-traversal guards |
 
 Selections whose call sites overlap are refused before anything is written
 (`npabridge/manifest.py`):
@@ -35,7 +36,7 @@ Selections whose call sites overlap are refused before anything is written
 - `ffmpeg-modern` excludes `ffmpeg-util`, `ffmpeg-core`, and `ffmpeg-full`.
 - `ffmpeg-core` excludes `ffmpeg-full`, `ffmpeg-modern`, and `ffmpeg-out`.
 - `ffmpeg-out` excludes `ffmpeg-core` and `ffmpeg-full`, which already own its call sites at 4.4.9; it pairs with `ffmpeg-modern` (4.4.9 output beside the 9.0.3 input side).
-- `libass`, `renderer-highbit`, and `renderer-pp-hdr` are mutually disjoint and combine with any valid FFmpeg selection.
+- `libass`, `renderer-highbit`, `renderer-pp-hdr`, and `archive` are mutually disjoint and combine with any valid FFmpeg selection.
 
 ## Input executable identity
 
@@ -277,6 +278,47 @@ packaging checks the selected host. An unrecognized caller logs an error and
 returns `NULL` (compatible with LiveContainer, where dyld image 0 is the
 container executable).
 
+### `archive`
+
+`archive` is a standalone opt-in dylib (`LibArchiveBridge.dylib`) that adds
+`.7z` detection and extraction, hides the unsupported `.iso` Extract context
+menu item, and wraps host extraction with path-traversal guards. It exports
+**3 APIs** across **4 call sites** (`bridge/archive.exports`):
+
+- **`npa_archive_is_extension`**: parses Darwin ARM64 libc++ `std::string`
+  (both SSO inline and heap layouts) and matches `zip`, `rar`, or `7z`
+  case-insensitively (2 call sites).
+- **`npa_archive_url_can_extract`**: single-argument ABI reading only `X0`
+  (`NSURL *`); the host stub site omits `X1` (`SEL`), so the implementation
+  never touches `X1`. Returns `YES` only for `zip`, `rar`, and `7z` (dropping
+  `.iso`).
+- **`npa_archive_extract_invoke`**: copies `src_url` before stripping
+  `_ARCHIVE_NAME_` (second percent-decode) and `_ARCHIVE_PASSWORD_` so the
+  original URL stays intact for delegation. Known `zip`/`rar` names delegate
+  straight to the host extractor without opening a probe stream; `7z` and
+  unknown names sniff magic bytes through a 4 MiB `net::BufferedStream`.
+  - `.7z` magic runs the single-pass solid streaming extractor with `7zAES`
+    decryption (including `-mhe=on` encrypted headers) and maps missing/wrong
+    password errors to native `ZipError` codes `26`/`27` to reuse the host
+    password dialogs; `Zip`/`RAR` magic delegates to the host; unknown magic
+    fails with `ZipError` `19`.
+  - Delegated calls wrap the host `ExtractCallback` with an Itanium
+    virtual-base vtable layout (`vptr[-3]` `vbase_offset` plus `AddRef`/
+    `Release` stubs) that validates every entry path inside the destination
+    root, converts escapes to `ZipError` `18`, and suppresses `OnCompletion`
+    after any failure.
+
+### Archive read-only binding table (`__npa_archive`)
+
+`archive` carries a generated `__TEXT,__npa_archive` section
+(`npabridge/archive_bindings.py`) of 104-byte records (`pin[32]` plus 9
+`uint64_t` RVAs: `caller`, `original_invoke`, `url_copy`, `url_destroy`,
+`url_get_query`, `url_remove_query`, `client_open_stream`,
+`buffered_stream_init`, `task_is_canceled`) for **all four supported host
+manifests**. Build verification checks every record; the caller is resolved
+through `dladdr(__builtin_return_address(0), ...)` for LiveContainer
+compatibility.
+
 ## What each dylib links
 
 Every dylib links only system libraries and frameworks dynamically; third-party
@@ -303,6 +345,9 @@ notices are in [`THIRD-PARTY.md`](../THIRD-PARTY.md).
   FFmpeg 4.4 headers.
 - `LibRendererPPHDRBridge.dylib`: links QuartzCore, CoreGraphics, and
   Foundation only; no FFmpeg dependency and no static closure.
+- `LibArchiveBridge.dylib`: statically links the 21 Public Domain pure-C
+  modules of 7-Zip LZMA SDK 26.06 (`liblzma7z.a`) and dynamically links system
+  `libbz2`, `Foundation`, `libobjc`, and `libSystem`.
 
 ## Fallback
 

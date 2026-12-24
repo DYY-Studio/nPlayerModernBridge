@@ -34,10 +34,11 @@ make verify test
 
 `deps/libass.lock.json` (libass closure), `deps/ffmpeg-util.lock.json` (9.0.3
 scaler/resampler), `deps/ffmpeg-core.lock.json` (the 4.4.9 closure: core,
-scaler, and resampler), and `deps/ffmpeg-modern.lock.json` (the 9.0.3 core
-closure) pin every dependency (version, archive URL, SHA-256); the closure is
-built with `deps/ios-arm64.cross` and `deps/macos-arm64.native`. `deps/` is
-optional for users: releases ship the prebuilt `Lib*Bridge.dylib` assets.
+scaler, and resampler), `deps/ffmpeg-modern.lock.json` (the 9.0.3 core
+closure), and `deps/lzma.lock.json` (7-Zip LZMA SDK 26.06 pure-C subset) pin
+every dependency (version, archive URL, SHA-256); the closure is built with
+`deps/ios-arm64.cross` and `deps/macos-arm64.native`. `deps/` is optional for
+users: releases ship the prebuilt `Lib*Bridge.dylib` assets.
 
 Libass uses `libass-patch` by default. Build the alternative with
 `make bridge ASS_FONT_MODE=bridge-isolation`, and verify it with
@@ -108,12 +109,12 @@ FFmpeg, and re-check the offsets asserted in `bridge/ffmpeg-core-abi.h`.
 ## Release checklist
 
 1. `make bridge` and `make verify`.
-2. Publish all eight bridge dylibs: `build/LibASSBridge.dylib`,
+2. Publish all nine bridge dylibs: `build/LibASSBridge.dylib`,
    `build/LibFFmpegFullBridge.dylib`, `build/LibFFmpegUtilBridge.dylib`,
    `build/LibFFmpegCoreBridge.dylib`, `build/LibFFmpegModernBridge.dylib`,
    `build/LibFFmpegOutBridge.dylib`, `build/LibRendererHighBitBridge.dylib`,
-   and `build/LibRendererPPHDRBridge.dylib`, plus `libkeystone.dylib`, as
-   release assets together with their SHA-256. Include `LICENSE`,
+   `build/LibRendererPPHDRBridge.dylib`, and `build/LibArchiveBridge.dylib`,
+   plus `libkeystone.dylib`, as release assets together with their SHA-256. Include `LICENSE`,
    `THIRD-PARTY.md`, `LICENSES/libplacebo-LGPL-2.1.txt`, and Keystone's
    `COPYING`, `EXCEPTIONS-CLIENT`, and `llvm/LICENSE.TXT`. These are
    host-side products; `make bootstrap` reproduces the assembler.

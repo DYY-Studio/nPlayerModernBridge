@@ -1,11 +1,12 @@
 # Third-party notices
 
-The release set contains eight bridge dylibs and a host Keystone assembler.
+The release set contains nine bridge dylibs and a host Keystone assembler.
 The sections below identify the third-party code used by each distributed
 binary. The bridge dependencies are built from pinned sources recorded in
 `deps/libass.lock.json` (libass closure), `deps/ffmpeg-util.lock.json` (9.0.3
-scaler/resampler), `deps/ffmpeg-core.lock.json` (the 4.4.9 closure) and
-`deps/ffmpeg-modern.lock.json` (the 9.0.3 core closure).
+scaler/resampler), `deps/ffmpeg-core.lock.json` (the 4.4.9 closure),
+`deps/ffmpeg-modern.lock.json` (the 9.0.3 core closure) and
+`deps/lzma.lock.json` (7-Zip LZMA SDK 26.06 pure-C subset).
 
 The dependency locks and `dev/README.md` identify the exact inputs and build
 configuration. Anyone distributing these binaries is responsible for providing

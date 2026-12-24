@@ -313,8 +313,520 @@ fail14:
     abort();
 }
 
+struct mem_avio_state {
+    const unsigned char *data;
+    size_t size;
+    size_t pos;
+    int eof_hits;
+    int seek_calls;
+    void *expected_opaque;
+    int seek_opaque_ok;
+};
+
+static int mem_read_zero_eof(void *opaque, uint8_t *buf, int buf_size)
+{
+    struct mem_avio_state *st = (struct mem_avio_state *)opaque;
+    size_t avail;
+
+    if (st->pos >= st->size) {
+        st->eof_hits++;
+        return 0; /* Legacy FFmpeg 4.4.5 EOF convention. */
+    }
+    avail = st->size - st->pos;
+    if (avail > (size_t)buf_size)
+        avail = (size_t)buf_size;
+    memcpy(buf, st->data + st->pos, avail);
+    st->pos += avail;
+    return (int)avail;
+}
+
+static int64_t mem_seek_check_opaque(void *opaque, int64_t offset, int whence)
+{
+    struct mem_avio_state *st = (struct mem_avio_state *)opaque;
+    int64_t target;
+
+    st->seek_calls++;
+    if (opaque != st->expected_opaque)
+        return AVERROR(EINVAL);
+    st->seek_opaque_ok = 1;
+    if (whence == AVSEEK_SIZE)
+        return (int64_t)st->size;
+    if (whence == SEEK_SET)
+        target = offset;
+    else if (whence == SEEK_CUR)
+        target = (int64_t)st->pos + offset;
+    else if (whence == SEEK_END)
+        target = (int64_t)st->size + offset;
+    else
+        return AVERROR(EINVAL);
+    if (target < 0 || (size_t)target > st->size)
+        return AVERROR(EINVAL);
+    st->pos = (size_t)target;
+    return target;
+}
+
+static int wrap_slot_in_use_for_pb(const AVIOContext *pb)
+{
+    int found = 0;
+
+    pthread_mutex_lock(&g_lock);
+    for (unsigned i = 0; i < NPA_AVIO_WRAP_SLOTS; i++) {
+        if (g_avio_wraps[i].seq != 0 && g_avio_wraps[i].pb == pb) {
+            found = 1;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    return found;
+}
+
+static int probe_time_index(void)
+{
+    AVFormatContext *modern = avformat_alloc_context();
+    AVStream *video = avformat_new_stream(modern, NULL);
+    AVStream *small = avformat_new_stream(modern, NULL);
+    AVStream *sub = avformat_new_stream(modern, NULL);
+    npa_shadow *format;
+    AVStream *st;
+    const AVIndexEntry *entries, *orig_entries;
+    npa_index_buf *buf_node;
+    int nb, idx_back, idx_fwd;
+    int result = 0;
+
+    if (!modern || !video || !small || !sub)
+        abort();
+    video->codecpar->codec_type = AVMEDIA_TYPE_VIDEO;
+    video->codecpar->width = 1280;
+    video->time_base = (AVRational){1, 1000};
+    small->codecpar->codec_type = AVMEDIA_TYPE_VIDEO;
+    small->codecpar->width = 1280;
+    small->time_base = (AVRational){1, 1000};
+    sub->codecpar->codec_type = AVMEDIA_TYPE_SUBTITLE;
+    sub->time_base = (AVRational){1, 1000};
+
+    av_add_index_entry(video, 100, 0, 10, 0, AVINDEX_KEYFRAME);
+    av_add_index_entry(video, 200, 1000, 10, 0, 0);
+    av_add_index_entry(video, 300, 2000, 10, 0, AVINDEX_KEYFRAME);
+    av_add_index_entry(video, 400, 3000, 10, 0, 0);
+    av_add_index_entry(small, 10, 0, 5, 0, AVINDEX_KEYFRAME);
+    av_add_index_entry(small, 20, 500, 5, 0, AVINDEX_KEYFRAME);
+    av_add_index_entry(sub, 50, 0, 5, 0, AVINDEX_KEYFRAME);
+    av_add_index_entry(sub, 60, 1000, 5, 0, AVINDEX_KEYFRAME);
+    av_add_index_entry(sub, 70, 2000, 5, 0, AVINDEX_KEYFRAME);
+
+    format = shadow_create(modern);
+    if (!format)
+        abort();
+    shadow_rebuild_streams(format);
+    st = (AVStream *)format->streams[0];
+
+    /* (a) sub_100AECDE0 exact read order + codec_info_nb_frames (+0x108). */
+    if (npa_ld_u32(st, NPA_LEGACY_STREAM_CODEC_INFO_NB_FRAMES) == 0) {
+        fprintf(stderr, "time-index: codec_info_nb_frames (+0x108) stayed 0\n");
+        result = 1;
+        goto out;
+    }
+    nb = npa_ld_i32_acquire(st, NPA_LEGACY_STREAM_NB_INDEX_ENTRIES);
+    idx_back = npa_demux_av_index_search_timestamp(st, 1500, AVSEEK_FLAG_BACKWARD);
+    entries = (const AVIndexEntry *)npa_ld_ptr_acquire(st, NPA_LEGACY_STREAM_INDEX_ENTRIES);
+    if (nb != 4 || idx_back != 0 || !entries || entries[idx_back].timestamp != 0) {
+        fprintf(stderr, "time-index: backward keyframe search failed (nb=%d idx=%d)\n",
+                nb, idx_back);
+        result = 1;
+        goto out;
+    }
+    idx_fwd = npa_demux_av_index_search_timestamp(st, 1500, 0);
+    if (idx_fwd != 2 || idx_fwd + 1 >= nb || entries[idx_fwd].timestamp != 2000) {
+        fprintf(stderr, "time-index: forward keyframe search failed (nb=%d idx=%d)\n",
+                nb, idx_fwd);
+        result = 1;
+        goto out;
+    }
+
+    /* Dynamic in-place append stays on the same snapshot buffer. */
+    orig_entries = entries;
+    av_add_index_entry(video, 500, 4000, 10, 0, AVINDEX_KEYFRAME);
+    av_add_index_entry(video, 600, 5000, 10, 0, 0);
+    shadow_sync_stream_indices(format, 0);
+    entries = (const AVIndexEntry *)npa_ld_ptr_acquire(st, NPA_LEGACY_STREAM_INDEX_ENTRIES);
+    nb = npa_ld_i32_acquire(st, NPA_LEGACY_STREAM_NB_INDEX_ENTRIES);
+    if (entries != orig_entries || format->retired_index_bufs != NULL || nb != 6 ||
+        npa_demux_av_index_search_timestamp(st, 4500, AVSEEK_FLAG_BACKWARD) != 4) {
+        fprintf(stderr, "time-index: in-place append path failed (nb=%d)\n", nb);
+        result = 1;
+        goto out;
+    }
+
+    /* Growing past initial capacity (64) reallocates and retires old buffer. */
+    for (int i = 6; i < 70; i++)
+        av_add_index_entry(video, (i + 1) * 100, (int64_t)i * 1000, 10, 0,
+                           (i % 2 == 0) ? AVINDEX_KEYFRAME : 0);
+    shadow_sync_stream_indices(format, 0);
+    nb = npa_ld_i32_acquire(st, NPA_LEGACY_STREAM_NB_INDEX_ENTRIES);
+    if (nb != 70 || !format->retired_index_bufs ||
+        format->stream_idx_state[0].current->alloc_cap < 70) {
+        fprintf(stderr, "time-index: geometric growth failed (nb=%d)\n", nb);
+        result = 1;
+        goto out;
+    }
+
+    /* (b) Shrinking index keeps alloc_cap >= historical max (70) and zero-fills tail. */
+    modern->streams[0] = small;
+    shadow_sync_stream_indices(format, 1);
+    modern->streams[0] = video;
+    nb = npa_ld_i32_acquire(st, NPA_LEGACY_STREAM_NB_INDEX_ENTRIES);
+    entries = (const AVIndexEntry *)npa_ld_ptr_acquire(st, NPA_LEGACY_STREAM_INDEX_ENTRIES);
+    buf_node = format->stream_idx_state[0].current;
+    if (nb != 2 || !entries || !buf_node ||
+        buf_node->alloc_cap < 70 ||
+        malloc_size(buf_node) < sizeof(*buf_node) + 70 * sizeof(AVIndexEntry)) {
+        fprintf(stderr, "time-index: shrink violated monotonic capacity (nb=%d cap=%d)\n",
+                nb, buf_node ? buf_node->alloc_cap : -1);
+        result = 1;
+        goto out;
+    }
+    for (int i = 2; i < 70; i++) {
+        if (entries[i].pos != 0 || entries[i].timestamp != 0 ||
+            entries[i].flags != 0 || entries[i].min_distance != 0) {
+            fprintf(stderr, "time-index: shrunk tail entry %d was not zeroed\n", i);
+            result = 1;
+            goto out;
+        }
+    }
+
+    /* (b.i) Stale reader nb=70 paired with shrunk bufB (valid_count=2) clamps
+     * search to [0..1] instead of binary-searching zero-filled tail entries. */
+    npa_st_i32_release(st, NPA_LEGACY_STREAM_NB_INDEX_ENTRIES, 70);
+    idx_back = npa_demux_av_index_search_timestamp(st, 250, AVSEEK_FLAG_BACKWARD);
+    idx_fwd = npa_demux_av_index_search_timestamp(st, 250, 0);
+    npa_st_i32_release(st, NPA_LEGACY_STREAM_NB_INDEX_ENTRIES, 2);
+    if (idx_back != 0 || idx_fwd != 1) {
+        fprintf(stderr, "time-index: valid_count clamp failed (back=%d fwd=%d)\n",
+                idx_back, idx_fwd);
+        result = 1;
+        goto out;
+    }
+
+    /* (b.ii) After shrink, verify_contents=0 throttles small append (no in-place
+     * overwrite of bufB->entries[2]), while verify_contents=1 allocates bufC. */
+    av_add_index_entry(small, 30, 1000, 5, 0, AVINDEX_KEYFRAME);
+    modern->streams[0] = small;
+    shadow_sync_stream_indices(format, 0);
+    if (format->stream_idx_state[0].current != buf_node ||
+        npa_ld_i32_acquire(st, NPA_LEGACY_STREAM_NB_INDEX_ENTRIES) != 2 ||
+        atomic_load_explicit(&buf_node->valid_count, memory_order_acquire) != 2 ||
+        buf_node->entries[2].pos != 0 || buf_node->entries[2].timestamp != 0) {
+        fprintf(stderr, "time-index: post-shrink throttled append mutated bufB\n");
+        modern->streams[0] = video;
+        result = 1;
+        goto out;
+    }
+    shadow_sync_stream_indices(format, 1);
+    modern->streams[0] = video;
+    if (format->stream_idx_state[0].current == buf_node ||
+        npa_ld_i32_acquire(st, NPA_LEGACY_STREAM_NB_INDEX_ENTRIES) != 3 ||
+        buf_node->entries[2].pos != 0 || buf_node->entries[2].timestamp != 0 ||
+        format->stream_idx_state[0].current->entries[2].timestamp != 1000) {
+        fprintf(stderr, "time-index: post-shrink rebuild did not preserve retired bufB\n");
+        result = 1;
+        goto out;
+    }
+
+    /* (c) Host clearing subtitle nb_index_entries persists across stream rebuild. */
+    if (npa_ld_i32_acquire(format->streams[2], NPA_LEGACY_STREAM_NB_INDEX_ENTRIES) != 3) {
+        fprintf(stderr, "time-index: subtitle stream did not mirror initial 3 entries\n");
+        result = 1;
+        goto out;
+    }
+    npa_st_i32_release(format->streams[2], NPA_LEGACY_STREAM_NB_INDEX_ENTRIES, 0);
+    shadow_to_modern(format);
+    shadow_rebuild_streams(format);
+    if (npa_ld_i32_acquire(format->streams[2], NPA_LEGACY_STREAM_NB_INDEX_ENTRIES) != 0 ||
+        npa_demux_av_index_search_timestamp((AVStream *)format->streams[2], 1000, 0) != -1) {
+        fprintf(stderr, "time-index: host-cleared subtitle stream was repopulated\n");
+        result = 1;
+        goto out;
+    }
+
+out:
+    avformat_free_context(format->modern);
+    shadow_destroy(format);
+    return result;
+}
+
+static int probe_avio_eof(void)
+{
+    static const unsigned char raw[] = "ABCDEFGH";
+    static const unsigned char srt[] =
+        "1\n00:00:00,000 --> 00:00:01,000\nhello\n\n";
+    struct mem_avio_state mem = {raw, sizeof(raw) - 1, 0, 0, 0, &mem, 0};
+    struct mem_avio_state srt_mem = {srt, sizeof(srt) - 1, 0, 0, 0, &srt_mem, 0};
+    unsigned char buf[16];
+    AVIOContext *pb;
+    AVFormatContext *ctx = NULL;
+    const AVInputFormat *fmt = NULL;
+    unsigned char *avio_buf;
+    unsigned char pkt[NPA_LEGACY_PACKET_SIZE] = {0};
+    int n, packets = 0, ret;
+
+    /* (a) buffer_size = 0 EOF=0, seek opaque passthrough, and 300-orphan LRU pressure. */
+    pb = npa_demux_avio_alloc_context(NULL, 0, 0, &mem,
+                                      mem_read_zero_eof, NULL, mem_seek_check_opaque);
+    if (!pb || !wrap_slot_in_use_for_pb(pb)) {
+        fprintf(stderr, "avio-eof: buffer_size=0 alloc/wrap failed\n");
+        return 1;
+    }
+    n = npa_demux_avio_read(pb, buf, sizeof(buf));
+    if (n != 8 || memcmp(buf, raw, 8) != 0 || mem.eof_hits == 0) {
+        fprintf(stderr, "avio-eof: short read at EOF returned %d (eof_hits=%d)\n",
+                n, mem.eof_hits);
+        av_freep(&pb);
+        return 1;
+    }
+    n = npa_demux_avio_read(pb, buf, sizeof(buf));
+    if (n != AVERROR_EOF) {
+        fprintf(stderr, "avio-eof: read past EOF returned %d instead of AVERROR_EOF\n", n);
+        av_freep(&pb);
+        return 1;
+    }
+    if (npa_demux_avio_seek(pb, 2, SEEK_SET) != 2 || !mem.seek_opaque_ok) {
+        fprintf(stderr, "avio-eof: seek did not receive original opaque\n");
+        av_freep(&pb);
+        return 1;
+    }
+    n = npa_demux_avio_read(pb, buf, sizeof(buf));
+    if (n != 6 || memcmp(buf, raw + 2, 6) != 0) {
+        fprintf(stderr, "avio-eof: post-seek read returned %d\n", n);
+        av_freep(&pb);
+        return 1;
+    }
+    ctx = npa_demux_avformat_alloc_context();
+    npa_st_ptr(ctx, NPA_LEGACY_FMT_PB, pb);
+    shadow_to_modern(shadow_lookup(ctx));
+    for (int i = 0; i < 300; i++) {
+        struct mem_avio_state orphan_st = {raw, sizeof(raw) - 1, 0, 0, 0, &orphan_st, 0};
+        AVIOContext *opb = npa_demux_avio_alloc_context(
+            NULL, 0, 0, &orphan_st, mem_read_zero_eof, NULL, mem_seek_check_opaque);
+        if (!opb) {
+            fprintf(stderr, "avio-eof: orphan alloc %d failed\n", i);
+            npa_demux_avformat_free_context(ctx);
+            av_freep(&pb);
+            return 1;
+        }
+        av_freep(&opb);
+    }
+    mem.seek_opaque_ok = 0;
+    if (!wrap_slot_in_use_for_pb(pb) ||
+        npa_demux_avio_seek(pb, 0, SEEK_SET) != 0 || !mem.seek_opaque_ok ||
+        npa_demux_avio_read(pb, buf, sizeof(buf)) != 8 || memcmp(buf, raw, 8) != 0) {
+        fprintf(stderr, "avio-eof: active pb was corrupted by 300 orphan allocations\n");
+        npa_demux_avformat_free_context(ctx);
+        av_freep(&pb);
+        return 1;
+    }
+    npa_demux_avformat_free_context(ctx);
+    av_freep(&pb);
+
+    /* Standalone pinned AVIOContext (no shadow attached) survives 300 distinct
+     * simultaneous orphan allocations (forcing full-table LRU eviction), then
+     * becomes eligible for LRU eviction once unpinned. */
+    mem.pos = 0;
+    mem.eof_hits = 0;
+    mem.seek_opaque_ok = 0;
+    AVIOContext *pinned_pb = npa_demux_avio_alloc_context(
+        NULL, 0, 0, &mem, mem_read_zero_eof, NULL, mem_seek_check_opaque);
+    AVIOContext *orphans[300] = {0};
+    if (!pinned_pb)
+        abort();
+    avio_wrap_pin(pinned_pb, 1);
+    for (int i = 0; i < 300; i++) {
+        struct mem_avio_state orphan_st = {raw, sizeof(raw) - 1, 0, 0, 0, &orphan_st, 0};
+        orphans[i] = npa_demux_avio_alloc_context(
+            NULL, 0, 0, &orphan_st, mem_read_zero_eof, NULL, mem_seek_check_opaque);
+        if (!orphans[i]) {
+            for (int j = 0; j < i; j++)
+                av_freep(&orphans[j]);
+            avio_wrap_pin(pinned_pb, -1);
+            av_freep(&pinned_pb);
+            fprintf(stderr, "avio-eof: pinned orphan alloc %d failed\n", i);
+            return 1;
+        }
+    }
+    for (int i = 0; i < 300; i++)
+        av_freep(&orphans[i]);
+    if (!wrap_slot_in_use_for_pb(pinned_pb)) {
+        avio_wrap_pin(pinned_pb, -1);
+        av_freep(&pinned_pb);
+        fprintf(stderr, "avio-eof: pinned standalone pb was evicted\n");
+        return 1;
+    }
+    avio_wrap_pin(pinned_pb, -1);
+    if (npa_demux_avio_size(pinned_pb) != (int64_t)mem.size || !mem.seek_opaque_ok ||
+        npa_demux_avio_seek(pinned_pb, 0, SEEK_SET) != 0 ||
+        npa_demux_avio_read(pinned_pb, buf, sizeof(buf)) != 8 || memcmp(buf, raw, 8) != 0) {
+        av_freep(&pinned_pb);
+        fprintf(stderr, "avio-eof: unpinned standalone pb failed seek/read\n");
+        return 1;
+    }
+    for (int i = 0; i < 300; i++) {
+        struct mem_avio_state orphan_st = {raw, sizeof(raw) - 1, 0, 0, 0, &orphan_st, 0};
+        orphans[i] = npa_demux_avio_alloc_context(
+            NULL, 0, 0, &orphan_st, mem_read_zero_eof, NULL, mem_seek_check_opaque);
+        if (!orphans[i]) {
+            for (int j = 0; j < i; j++)
+                av_freep(&orphans[j]);
+            av_freep(&pinned_pb);
+            fprintf(stderr, "avio-eof: post-unpin orphan alloc %d failed\n", i);
+            return 1;
+        }
+    }
+    for (int i = 0; i < 300; i++)
+        av_freep(&orphans[i]);
+    if (wrap_slot_in_use_for_pb(pinned_pb)) {
+        av_freep(&pinned_pb);
+        fprintf(stderr, "avio-eof: unpinned standalone pb was not evicted\n");
+        return 1;
+    }
+    av_freep(&pinned_pb);
+
+    /* (b) buffer_size = 4096 SRT: failed open_input preserves pb wrapper for retry. */
+    avio_buf = av_malloc(4096);
+    if (!avio_buf)
+        abort();
+    pb = npa_demux_avio_alloc_context(avio_buf, 4096, 0, &srt_mem,
+                                      mem_read_zero_eof, NULL, mem_seek_check_opaque);
+    if (!pb)
+        abort();
+    ret = npa_demux_av_probe_input_buffer(pb, &fmt, "test.srt", NULL, 0, 0);
+    if (ret < 0 || !fmt) {
+        fprintf(stderr, "avio-eof: SRT probe failed (ret=%d fmt=%p)\n",
+                ret, (const void *)fmt);
+        av_freep(&pb->buffer);
+        av_freep(&pb);
+        return 1;
+    }
+    if (npa_demux_avio_size(pb) != (int64_t)srt_mem.size || !srt_mem.seek_opaque_ok) {
+        fprintf(stderr, "avio-eof: SRT avio_size/seek opaque check failed\n");
+        av_freep(&pb->buffer);
+        av_freep(&pb);
+        return 1;
+    }
+    const AVInputFormat *bad_fmt = npa_demux_av_find_input_format("matroska");
+    if (!bad_fmt) {
+        fprintf(stderr, "avio-eof: matroska input format unavailable\n");
+        av_freep(&pb->buffer);
+        av_freep(&pb);
+        return 1;
+    }
+    ctx = npa_demux_avformat_alloc_context();
+    npa_st_ptr(ctx, NPA_LEGACY_FMT_PB, pb);
+    ret = npa_demux_avformat_open_input(&ctx, "test.srt", bad_fmt, NULL);
+    if (ret >= 0 || ctx != NULL || !wrap_slot_in_use_for_pb(pb)) {
+        fprintf(stderr, "avio-eof: failed open_input did not preserve pb wrap (ret=%d ctx=%p)\n",
+                ret, (void *)ctx);
+        if (ctx)
+            npa_demux_avformat_close_input(&ctx);
+        av_freep(&pb->buffer);
+        av_freep(&pb);
+        return 1;
+    }
+    srt_mem.seek_opaque_ok = 0;
+    if (npa_demux_avio_seek(pb, 0, SEEK_SET) != 0 ||
+        npa_demux_avio_size(pb) != (int64_t)srt_mem.size || !srt_mem.seek_opaque_ok) {
+        fprintf(stderr, "avio-eof: seek after failed open_input broke\n");
+        av_freep(&pb->buffer);
+        av_freep(&pb);
+        return 1;
+    }
+    ctx = npa_demux_avformat_alloc_context();
+    npa_st_ptr(ctx, NPA_LEGACY_FMT_PB, pb);
+    ret = npa_demux_avformat_open_input(&ctx, "test.srt", fmt, NULL);
+    if (ret < 0 || !ctx) {
+        fprintf(stderr, "avio-eof: SRT retry open_input failed (%d)\n", ret);
+        if (ctx)
+            npa_demux_avformat_free_context(ctx);
+        av_freep(&pb->buffer);
+        av_freep(&pb);
+        return 1;
+    }
+    for (int i = 0; i < 16; i++) {
+        ret = npa_demux_av_read_frame(ctx, (AVPacket *)pkt);
+        if (ret == AVERROR_EOF)
+            break;
+        if (ret < 0) {
+            fprintf(stderr, "avio-eof: SRT read_frame error %d\n", ret);
+            break;
+        }
+        packets++;
+        legacy_packet_release(pkt);
+    }
+    npa_demux_avformat_close_input(&ctx);
+    av_freep(&pb->buffer);
+    av_freep(&pb);
+    if (packets < 1 || ret != AVERROR_EOF) {
+        fprintf(stderr, "avio-eof: SRT stream got packets=%d ret=%d\n", packets, ret);
+        return 1;
+    }
+    return 0;
+}
+
+static int probe_subdec_skip(void)
+{
+    const AVCodec *codec = npa_codec_avcodec_find_decoder(27 /* AV_CODEC_ID_H264 */);
+    AVCodecContext *ctx;
+    npa_ctx_shadow *entry;
+    unsigned char empty_pkt[NPA_LEGACY_PACKET_SIZE] = {0};
+    int result = 0;
+
+    if (!codec) {
+        fprintf(stderr, "subdec-skip: H.264 decoder unavailable\n");
+        return 1;
+    }
+    ctx = npa_codec_avcodec_alloc_context3(codec);
+    if (!ctx || npa_codec_avcodec_open2(ctx, codec, NULL) < 0)
+        abort();
+    entry = npa_ctx_find(ctx);
+
+    /* Simulate lag: host raises skip_* on the shadow before send_packet. */
+    NPA_ST(ctx, NPA_LEGACY_CTX_SKIP_FRAME, int, AVDISCARD_NONREF);
+    NPA_ST(ctx, NPA_LEGACY_CTX_SKIP_LOOP_FILTER, int, AVDISCARD_ALL);
+    NPA_ST(ctx, NPA_LEGACY_CTX_SKIP_IDCT, int, AVDISCARD_NONREF);
+    (void)npa_codec_avcodec_send_packet(ctx, empty_pkt);
+    if (entry->modern->skip_frame != AVDISCARD_NONREF ||
+        entry->modern->skip_loop_filter != AVDISCARD_ALL ||
+        entry->modern->skip_idct != AVDISCARD_NONREF) {
+        fprintf(stderr, "subdec-skip: lag discard settings did not reach modern ctx\n");
+        result = 1;
+        goto out;
+    }
+
+    /* Simulate sub_100A81590 seek order: flush FIRST, clear shadow AFTER. */
+    npa_codec_avcodec_flush_buffers(ctx);
+    NPA_ST(ctx, NPA_LEGACY_CTX_SKIP_FRAME, int, AVDISCARD_DEFAULT);
+    NPA_ST(ctx, NPA_LEGACY_CTX_SKIP_LOOP_FILTER, int, AVDISCARD_DEFAULT);
+    NPA_ST(ctx, NPA_LEGACY_CTX_SKIP_IDCT, int, AVDISCARD_DEFAULT);
+    (void)npa_codec_avcodec_send_packet(ctx, NULL);
+    if (entry->modern->skip_frame != AVDISCARD_DEFAULT ||
+        entry->modern->skip_loop_filter != AVDISCARD_DEFAULT ||
+        entry->modern->skip_idct != AVDISCARD_DEFAULT) {
+        fprintf(stderr, "subdec-skip: post-flush reset did not reach modern ctx\n");
+        result = 1;
+        goto out;
+    }
+
+out:
+    npa_codec_avcodec_free_context(&ctx);
+    return result;
+}
+
 NPA_EXPORT int npa_probe_extradata(int mode)
 {
+    if (mode == 17)
+        return probe_time_index();
+    if (mode == 18)
+        return probe_avio_eof();
+    if (mode == 19)
+        return probe_subdec_skip();
     if (mode >= 14)
         return probe_codec_id_mapping(mode);
     if (mode >= 11)

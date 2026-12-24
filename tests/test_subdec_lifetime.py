@@ -109,3 +109,13 @@ def test_codec_id_bidirectional_mapping(lifetime_probe, mode):
     result = subprocess.run([str(executable), str(dylib), str(mode)],
                             text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("mode", range(17, 20), ids=[
+    "time-index-and-shrink", "avio-eof-and-srt", "subdec-skip-post-flush",
+])
+def test_time_index_avio_eof_and_skip_sync(lifetime_probe, mode):
+    executable, dylib = lifetime_probe
+    result = subprocess.run([str(executable), str(dylib), str(mode)],
+                            text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr

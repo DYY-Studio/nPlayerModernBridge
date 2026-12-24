@@ -67,6 +67,9 @@
 #define NPA_LEGACY_STREAM_AVG_FRAME_RATE 0x050
 #define NPA_LEGACY_STREAM_ATTACHED_PIC 0x058
 #define NPA_LEGACY_STREAM_CODECPAR 0x0d0
+#define NPA_LEGACY_STREAM_CODEC_INFO_NB_FRAMES 0x108
+#define NPA_LEGACY_STREAM_INDEX_ENTRIES 0x1c8
+#define NPA_LEGACY_STREAM_NB_INDEX_ENTRIES 0x1d0
 
 /* ---- Legacy AVCodecParameters ---- */
 #define NPA_LEGACY_CODECPAR_SIZE 0x090
@@ -151,7 +154,15 @@ NPA_ABI_ASSERT(sizeof(struct npa_legacy_avbuffer_ref) == 0x18, "legacy AVBufferR
 
 /* Shadow allocations must cover every offset the app reads or the shim writes. */
 NPA_ABI_ASSERT(NPA_LEGACY_FMT_SIZE > NPA_LEGACY_FMT_INTERRUPT_OPAQUE, "shadow AVFormatContext too small");
-NPA_ABI_ASSERT(NPA_LEGACY_STREAM_SIZE > NPA_LEGACY_STREAM_CODECPAR, "shadow AVStream too small");
+NPA_ABI_ASSERT(NPA_LEGACY_STREAM_SIZE >= NPA_LEGACY_STREAM_NB_INDEX_ENTRIES + sizeof(int32_t), "shadow AVStream too small");
+NPA_ABI_ASSERT((NPA_LEGACY_FMT_PB % _Alignof(_Atomic(const void *))) == 0, "legacy fmt.pb misaligned");
+NPA_ABI_ASSERT((NPA_LEGACY_STREAM_INDEX_ENTRIES % _Alignof(_Atomic(const void *))) == 0, "legacy index_entries misaligned");
+NPA_ABI_ASSERT((NPA_LEGACY_STREAM_NB_INDEX_ENTRIES % _Alignof(_Atomic int32_t)) == 0, "legacy nb_index_entries misaligned");
+NPA_ABI_ASSERT(sizeof(_Atomic int32_t) == sizeof(int32_t), "_Atomic int32_t size unexpected");
+NPA_ABI_ASSERT(sizeof(AVIndexEntry) == 0x18, "AVIndexEntry size moved");
+NPA_ABI_ASSERT(offsetof(AVIndexEntry, pos) == 0x00, "AVIndexEntry.pos moved");
+NPA_ABI_ASSERT(offsetof(AVIndexEntry, timestamp) == 0x08, "AVIndexEntry.timestamp moved");
+NPA_ABI_ASSERT(offsetof(AVIndexEntry, min_distance) == 0x14, "AVIndexEntry.min_distance moved");
 NPA_ABI_ASSERT(NPA_LEGACY_CODECPAR_SIZE > NPA_LEGACY_CODECPAR_FRAME_SIZE, "shadow AVCodecParameters too small");
 NPA_ABI_ASSERT(NPA_LEGACY_PACKET_SIZE > NPA_LEGACY_PACKET_CONVERGENCE_DURATION, "shadow AVPacket too small");
 NPA_ABI_ASSERT(NPA_LEGACY_CHAPTER_SIZE > NPA_LEGACY_CHAPTER_METADATA, "shadow AVChapter too small");
@@ -239,6 +250,46 @@ static inline void *npa_ld_ptr(const void *shadow, size_t offset)
     void *value;
     memcpy(&value, (const char *)shadow + offset, sizeof(value));
     return value;
+}
+
+/* Aligned atomic helpers for shadow AVStream index fields and fmt.pb. */
+static inline void npa_st_ptr_relaxed(void *shadow, size_t offset, const void *value)
+{
+    atomic_store_explicit((_Atomic(const void *) *)((char *)shadow + offset),
+                          value, memory_order_relaxed);
+}
+
+static inline void *npa_ld_ptr_relaxed(const void *shadow, size_t offset)
+{
+    return (void *)atomic_load_explicit(
+        (const _Atomic(const void *) *)((const char *)shadow + offset),
+        memory_order_relaxed);
+}
+
+static inline void npa_st_ptr_release(void *shadow, size_t offset, const void *value)
+{
+    atomic_store_explicit((_Atomic(const void *) *)((char *)shadow + offset),
+                          value, memory_order_release);
+}
+
+static inline void npa_st_i32_release(void *shadow, size_t offset, int32_t value)
+{
+    atomic_store_explicit((_Atomic int32_t *)((char *)shadow + offset),
+                          value, memory_order_release);
+}
+
+static inline void *npa_ld_ptr_acquire(const void *shadow, size_t offset)
+{
+    return (void *)atomic_load_explicit(
+        (const _Atomic(const void *) *)((const char *)shadow + offset),
+        memory_order_acquire);
+}
+
+static inline int32_t npa_ld_i32_acquire(const void *shadow, size_t offset)
+{
+    return atomic_load_explicit(
+        (const _Atomic int32_t *)((const char *)shadow + offset),
+        memory_order_acquire);
 }
 
 #endif /* NPA_FFMPEG_DEMUX_ABI_H */

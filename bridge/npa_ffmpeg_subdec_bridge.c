@@ -1368,13 +1368,18 @@ NPA_EXPORT int npa_codec_avcodec_send_packet(AVCodecContext *avctx,
         abort();
     if (entry->closed)
         abort(); /* decode after close */
-    /* No context refresh here: the app writes its decoder configuration before
-     * open2 (thread_count/thread_type), not per packet, and several of the
-     * fields a full refresh would write back are owned by the decoder while it
-     * runs. Writing those back every packet is not harmless - 9.0.2's H.264
-     * decoder then discards every non-key frame (measured: 17 decoded frames
-     * instead of 424 on a stream this shim decodes in full when the refresh is
-     * gone). See npa_ctx_in's callers for where the refresh does belong. */
+    /* Only the caller-owned discard controls are synced per packet (unlike a
+     * full npa_ctx_in refresh, which overwrites decoder-owned state and breaks
+     * H.264 non-key frames). Host sub_100A816C8 updates skip_* dynamically on
+     * lag and sub_100A81590 clears them *after* avcodec_flush_buffers returns
+     * on seek, so syncing here before avcodec_send_packet handles both
+     * lag-time discard and post-seek recovery. */
+    entry->modern->skip_loop_filter =
+        (enum AVDiscard)NPA_LD(avctx, NPA_LEGACY_CTX_SKIP_LOOP_FILTER, int);
+    entry->modern->skip_idct =
+        (enum AVDiscard)NPA_LD(avctx, NPA_LEGACY_CTX_SKIP_IDCT, int);
+    entry->modern->skip_frame =
+        (enum AVDiscard)NPA_LD(avctx, NPA_LEGACY_CTX_SKIP_FRAME, int);
     if (legacy_packet) {
         const void *data = NPA_LD(legacy_packet, NPA_LEGACY_PKT_DATA, void *);
         int size = NPA_LD(legacy_packet, NPA_LEGACY_PKT_SIZE, int);
@@ -1436,9 +1441,10 @@ NPA_EXPORT void npa_codec_avcodec_flush_buffers(AVCodecContext *avctx)
         abort();
     if (entry->closed)
         abort();
-    /* The app clears skip_loop_filter/skip_idct/skip_frame just before it
-     * flushes (sub_100A81590), and those have to reach the modern decoder for
-     * the discard behaviour to survive a seek. */
+    /* Keep syncing skip_* on flush for callers that clear them beforehand;
+     * host sub_100A81590 actually clears shadow skip_* *after*
+     * avcodec_flush_buffers returns, so npa_codec_avcodec_send_packet carries
+     * that post-flush reset into entry->modern on the next packet. */
     entry->modern->skip_loop_filter =
         (enum AVDiscard)NPA_LD(avctx, NPA_LEGACY_CTX_SKIP_LOOP_FILTER, int);
     entry->modern->skip_idct =

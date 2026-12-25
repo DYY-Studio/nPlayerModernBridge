@@ -68,6 +68,13 @@
             "0x1009B5F20"
           ],
           "old_target": "0x1009B5F3C"
+        },
+        {
+          "symbol": "npa_renderer_pp_hdr_upload_textures",
+          "call_sites": [
+            "0x1009B4FBC"
+          ],
+          "old_target": "0x1009B59A8"
         }
       ]
     },
@@ -2537,6 +2544,11 @@
         {
           "site": "0x100B8E5E8",
           "expected": "0x39452000",
+          "replacement": "0x52800020"
+        },
+        {
+          "site": "0x1009B47A8",
+          "expected": "0x1A890100",
           "replacement": "0x52800020"
         }
       ]

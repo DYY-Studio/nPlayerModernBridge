@@ -9,7 +9,7 @@ from npabridge.renderer_bindings import HOST_MANIFESTS, RENDERER_DYLIB_IDS
 ROOT = Path(__file__).resolve().parents[1]
 MANIFESTS = [load_manifest(ROOT / 'manifests' / name) for name in HOST_MANIFESTS]
 
-# The five patches are the frozen sites for the standard build; Plus, 3.14.0,
+# The six patches are the frozen sites for the standard build; Plus, 3.14.0,
 # and 3.14.1 carry the mapped equivalents.
 STANDARD_SITES = {
     0x1009A7098: (0x52800A02, 0x52800E62),
@@ -17,6 +17,7 @@ STANDARD_SITES = {
     0x100B17730: (0x52860EC2, 0x52864602),
     0x100B17734: (0x72A68642, 0x72AF0682),
     0x100B81A88: (0x39452000, 0x52800020),
+    0x1009A6D48: (0x1A890100, 0x52800020),
 }
 PLUS_SITES = {
     0x10018E6C4: (0x52800A02, 0x52800E62),
@@ -24,6 +25,7 @@ PLUS_SITES = {
     0x1002B5F78: (0x52860EC2, 0x52864602),
     0x1002B5F7C: (0x72A68642, 0x72AF0682),
     0x100320278: (0x39452000, 0x52800020),
+    0x10018E374: (0x1A890100, 0x52800020),
 }
 V314_SITES = {
     0x1009B4AF8: (0x52800A02, 0x52800E62),
@@ -31,6 +33,7 @@ V314_SITES = {
     0x100B226F8: (0x52860EC2, 0x52864602),
     0x100B226FC: (0x72A68642, 0x72AF0682),
     0x100B8E5E8: (0x39452000, 0x52800020),
+    0x1009B47A8: (0x1A890100, 0x52800020),
 }
 V3141_SITES = {
     0x1009B55C4: (0x52800A02, 0x52800E62),
@@ -38,6 +41,7 @@ V3141_SITES = {
     0x100B22ED4: (0x52860EC2, 0x52864602),
     0x100B22ED8: (0x72A68642, 0x72AF0682),
     0x100B8F070: (0x39452000, 0x52800020),
+    0x1009B5274: (0x1A890100, 0x52800020),
 }
 
 
@@ -49,6 +53,7 @@ def test_hdr_is_a_renderer_dylib():
         assert [api.symbol for domain in dylib.domains for api in domain.apis] == [
             'npa_renderer_pp_hdr_shader_source',
             'npa_renderer_pp_hdr_draw',
+            'npa_renderer_pp_hdr_upload_textures',
         ]
         assert dylib.conflicts == ()
 
@@ -108,4 +113,5 @@ def test_hdr_bridge_verification():
     assert macho.exported_symbols(macho.parse(path)) == [
         '_npa_renderer_pp_hdr_draw',
         '_npa_renderer_pp_hdr_shader_source',
+        '_npa_renderer_pp_hdr_upload_textures',
     ]

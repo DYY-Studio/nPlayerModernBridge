@@ -1477,8 +1477,6 @@
         {
           "symbol": "npa_subdec_avcodec_alloc_context3",
           "call_sites": [
-            "0x100A0FDD4",
-            "0x100A0FEE4",
             "0x100A0FF54",
             "0x100AC1DA0"
           ],

@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <limits.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -37,6 +38,44 @@ int main(void)
         source_y, source_uv, 7, 10,
         destination_y, destination_uv, 12, 10,
         4, 2
+    ) != 0);
+
+    const uint8_t neg_source_y[] = {
+        1, 2, 3, 4, 5, 6, 7, 8, 0xee, 0xee,
+        9, 10, 11, 12, 13, 14, 15, 16, 0xee, 0xee,
+        17, 18, 19, 20, 21, 22, 23, 24, 0xee, 0xee
+    };
+    const uint8_t neg_source_uv[] = {
+        31, 32, 33, 34, 35, 36, 37, 38, 0xee, 0xee,
+        41, 42, 43, 44, 45, 46, 47, 48, 0xee, 0xee
+    };
+    uint8_t neg_dest_y[36] = {0};
+    uint8_t neg_dest_uv[20] = {0};
+    assert(npa_copy_p010_planes(
+        neg_source_y + 20, neg_source_uv + 10, -10, -10,
+        neg_dest_y, neg_dest_uv, 12, 10,
+        4, 3
+    ) == 0);
+    assert(memcmp(neg_dest_y, (uint8_t[]){17, 18, 19, 20, 21, 22, 23, 24}, 8) == 0);
+    assert(memcmp(neg_dest_y + 12, (uint8_t[]){9, 10, 11, 12, 13, 14, 15, 16}, 8) == 0);
+    assert(memcmp(neg_dest_y + 24, (uint8_t[]){1, 2, 3, 4, 5, 6, 7, 8}, 8) == 0);
+    assert(memcmp(neg_dest_uv, (uint8_t[]){41, 42, 43, 44, 45, 46, 47, 48}, 8) == 0);
+    assert(memcmp(neg_dest_uv + 10, (uint8_t[]){31, 32, 33, 34, 35, 36, 37, 38}, 8) == 0);
+    assert(neg_dest_y[8] == 0 && neg_dest_uv[8] == 0);
+    assert(npa_copy_p010_planes(
+        neg_source_y + 20, neg_source_uv + 10, -7, -10,
+        neg_dest_y, neg_dest_uv, 12, 10,
+        4, 3
+    ) != 0);
+    assert(npa_copy_p010_planes(
+        neg_source_y + 20, neg_source_uv + 10, -10, -7,
+        neg_dest_y, neg_dest_uv, 12, 10,
+        4, 3
+    ) != 0);
+    assert(npa_copy_p010_planes(
+        neg_source_y + 20, neg_source_uv + 10, INT_MIN, -10,
+        neg_dest_y, neg_dest_uv, 12, 10,
+        4, 3
     ) != 0);
 
     const uint8_t source_y422[] = {

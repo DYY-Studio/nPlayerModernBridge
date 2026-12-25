@@ -5,6 +5,15 @@
 #include <stdint.h>
 #include <string.h>
 
+static int npa_valid_plane_stride(int stride, size_t row_bytes)
+{
+    if (stride == INT_MIN) {
+        return 0;
+    }
+    int magnitude = stride < 0 ? -stride : stride;
+    return magnitude >= 0 && (size_t)magnitude >= row_bytes;
+}
+
 int npa_copy_p010_planes(
     const uint8_t *source_y,
     const uint8_t *source_uv,
@@ -27,37 +36,30 @@ int npa_copy_p010_planes(
     size_t uv_row_bytes = ((size_t)width + 1) / 2 * 4;
     size_t uv_rows = ((size_t)height + 1) / 2;
     if (y_row_bytes > INT_MAX || uv_row_bytes > INT_MAX
-        || source_y_stride < (int)y_row_bytes
+        || !npa_valid_plane_stride(source_y_stride, y_row_bytes)
         || destination_y_stride < (int)y_row_bytes
-        || source_uv_stride < (int)uv_row_bytes
+        || !npa_valid_plane_stride(source_uv_stride, uv_row_bytes)
         || destination_uv_stride < (int)uv_row_bytes) {
         return -1;
     }
 
+    ptrdiff_t src_y_step = (ptrdiff_t)source_y_stride;
+    ptrdiff_t src_uv_step = (ptrdiff_t)source_uv_stride;
     for (int row = 0; row < height; row++) {
         memcpy(
-            destination_y + (size_t)row * destination_y_stride,
-            source_y + (size_t)row * source_y_stride,
+            destination_y + (size_t)row * (size_t)destination_y_stride,
+            source_y + (ptrdiff_t)row * src_y_step,
             y_row_bytes
         );
     }
     for (size_t row = 0; row < uv_rows; row++) {
         memcpy(
-            destination_uv + row * destination_uv_stride,
-            source_uv + row * source_uv_stride,
+            destination_uv + row * (size_t)destination_uv_stride,
+            source_uv + (ptrdiff_t)row * src_uv_step,
             uv_row_bytes
         );
     }
     return 0;
-}
-
-static int npa_valid_plane_stride(int stride, size_t row_bytes)
-{
-    if (stride == INT_MIN) {
-        return 0;
-    }
-    int magnitude = stride < 0 ? -stride : stride;
-    return magnitude >= 0 && (size_t)magnitude >= row_bytes;
 }
 
 static uint16_t npa_load_u16(const uint8_t *source)

@@ -29,11 +29,26 @@ ABI = TargetABI(
     rtld_default_masked=(1 << 64) - 2,
 )
 
-LDAR = 0x88DFFD10      # ldar w16, [x8]
-LDAXR = 0x885FFD10     # ldaxr w16, [x8]
-STXR = 0x88097D11      # stxr w9, w17, [x8]
-STLR = 0x889FFD10      # stlr w16, [x8]
+LDAR = 0x88DFFE11      # ldar w17, [x16]
+LDAXR = 0x885FFE11     # ldaxr w17, [x16]
+STXR = 0x88097E11      # stxr w9, w17, [x16]
+STLR = 0x889FFE11      # stlr w17, [x16]
 YIELD = 0xD503203F
+STP_X8_X30_64 = 0xA9047BE8
+LDP_X8_X30_64 = 0xA9447BE8
+EXPECTED_GP_PAIRS = (
+    (0, 1, 0),
+    (2, 3, 16),
+    (4, 5, 32),
+    (6, 7, 48),
+    (8, 30, 64),
+)
+EXPECTED_Q_PAIRS = (
+    (0, 1, 80),
+    (2, 3, 112),
+    (4, 5, 144),
+    (6, 7, 176),
+)
 
 
 def _layout(text_vmaddr=0x101200000, data_vmaddr=0x101210000):
@@ -125,6 +140,56 @@ def _unsigned_offset(word):
     if word & 0xFFC00000 not in (0xF9400000, 0xF9000000):
         raise AssertionError(f"not an LDR/STR unsigned offset: {word:#010x}")
     return ((word >> 10) & 0xFFF) * 8
+
+
+def _gp_regs(word):
+    """Return (reads, writes) GP register numbers for every payload opcode."""
+
+    if word & 0xFC000000 == 0x14000000:
+        return set(), set()
+    if word & 0xFC000000 == 0x94000000:
+        return set(), {30}
+    if word & 0xFF000010 == 0x54000000 or word == YIELD:
+        return set(), set()
+    if word & 0x7E000000 == 0x34000000:
+        return {word & 0x1F}, set()
+    if word & 0xFFFFFC1F == 0xD61F0000:
+        return {(word >> 5) & 0x1F}, set()
+    if word & 0x9F000000 == 0x90000000:
+        return set(), {word & 0x1F}
+    if word & 0xFFC00000 in (0x91000000, 0xD1000000, 0x71000000):
+        return {(word >> 5) & 0x1F}, {word & 0x1F}
+    if word & 0xFFE00000 == 0xEB000000:
+        return {(word >> 5) & 0x1F, (word >> 16) & 0x1F}, {word & 0x1F}
+    if word & 0xFF800000 in (0x52800000, 0x92800000):
+        return set(), {word & 0x1F}
+    if word & 0xFFE0FFE0 == 0xAA0003E0:
+        return {(word >> 16) & 0x1F}, {word & 0x1F}
+    if word & 0xFFC00000 in (0x39400000, 0xF9400000):
+        return {(word >> 5) & 0x1F}, {word & 0x1F}
+    if word & 0xFFC00000 == 0xF9000000:
+        return {word & 0x1F, (word >> 5) & 0x1F}, set()
+    if word & 0xFFFFFC00 in (0x88DFFC00, 0x885FFC00):
+        return {(word >> 5) & 0x1F}, {word & 0x1F}
+    if word & 0xFFFFFC00 == 0x889FFC00:
+        return {word & 0x1F, (word >> 5) & 0x1F}, set()
+    if word & 0xFFE0FC00 == 0x88007C00:
+        return {word & 0x1F, (word >> 5) & 0x1F}, {(word >> 16) & 0x1F}
+    if word & 0xFFC00000 == 0xA9000000:
+        return {word & 0x1F, (word >> 10) & 0x1F, (word >> 5) & 0x1F}, set()
+    if word & 0xFFC00000 == 0xA9400000:
+        return {(word >> 5) & 0x1F}, {word & 0x1F, (word >> 10) & 0x1F}
+    if word & 0xFFC00000 in (0xAD000000, 0xAD400000):
+        return {(word >> 5) & 0x1F}, set()
+    raise AssertionError(f"unrecognized payload instruction: {word:#010x}")
+
+
+def _pair_entry(word, scale):
+    return (
+        word & 0x1F,
+        (word >> 10) & 0x1F,
+        _sign_extend((word >> 15) & 0x7F, 7) * scale,
+    )
 
 
 def _encoded_slot_address(payload, layout, symbol, kind):
@@ -271,6 +336,76 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual(words.count(STXR), len(self.units))
         self.assertEqual(words.count(STLR), 2 * len(self.units))
         self.assertEqual(words.count(YIELD), len(self.units))
+
+    def test_x8_is_never_clobbered_and_only_saved_and_restored_in_slow_path(self):
+        code_end = self.payload.symbols["string_npa_ass_library_init"] - self.layout.text_vmaddr
+        x8_reads = []
+        x8_writes = []
+        for offset in range(0, code_end, 4):
+            word = struct.unpack_from("<I", self.payload.text, offset)[0]
+            reads, writes = _gp_regs(word)
+            address = self.layout.text_vmaddr + offset
+            if 8 in reads:
+                x8_reads.append((address, word))
+            if 8 in writes:
+                x8_writes.append((address, word))
+
+        expected_saves = [
+            (self.payload.symbols[f"enter_{api.symbol}"] + 5 * 4, STP_X8_X30_64)
+            for api in self.apis
+        ]
+        finish = self.payload.symbols["finish"]
+        self.assertEqual(x8_reads, expected_saves)
+        self.assertEqual(x8_writes, [(finish + 5 * 4, LDP_X8_X30_64)])
+
+        for api in self.apis:
+            for prefix, count in (("dispatch_", 10), ("new_", 4)):
+                start = self.payload.symbols[f"{prefix}{api.symbol}"]
+                for word in _words_at(self.payload.text, self.layout, start, count):
+                    reads, writes = _gp_regs(word)
+                    self.assertNotIn(8, reads)
+                    self.assertNotIn(8, writes)
+
+    def test_slow_path_saves_and_restores_x8_and_q0_to_q7_with_aligned_frame(self):
+        finish_addr = self.payload.symbols["finish"]
+        finish_words = _words_at(self.payload.text, self.layout, finish_addr, 12)
+        self.assertEqual(finish_words[10] & 0xFFC003FF, 0x910003FF)  # add sp, sp, #imm
+        finish_frame = (finish_words[10] >> 10) & 0xFFF
+        self.assertEqual(finish_frame, 272)
+        self.assertEqual(finish_frame % 16, 0)
+
+        restored_gp = tuple(
+            _pair_entry(word, 8)
+            for word in finish_words
+            if word & 0xFFC00000 == 0xA9400000 and ((word >> 5) & 0x1F) == 31
+        )
+        restored_q = tuple(
+            _pair_entry(word, 16)
+            for word in finish_words
+            if word & 0xFFC00000 == 0xAD400000 and ((word >> 5) & 0x1F) == 31
+        )
+        self.assertEqual(restored_gp, EXPECTED_GP_PAIRS)
+        self.assertEqual(restored_q, EXPECTED_Q_PAIRS)
+
+        for api in self.apis:
+            with self.subTest(symbol=api.symbol):
+                enter_addr = self.payload.symbols[f"enter_{api.symbol}"]
+                enter_words = _words_at(self.payload.text, self.layout, enter_addr, 14)
+                self.assertEqual(enter_words[0] & 0xFFC003FF, 0xD10003FF)  # sub sp, sp, #imm
+                enter_frame = (enter_words[0] >> 10) & 0xFFF
+                self.assertEqual(enter_frame, finish_frame)
+                saved_gp = tuple(
+                    _pair_entry(word, 8)
+                    for word in enter_words
+                    if word & 0xFFC00000 == 0xA9000000 and ((word >> 5) & 0x1F) == 31
+                )
+                saved_q = tuple(
+                    _pair_entry(word, 16)
+                    for word in enter_words
+                    if word & 0xFFC00000 == 0xAD000000 and ((word >> 5) & 0x1F) == 31
+                )
+                self.assertEqual(saved_gp, EXPECTED_GP_PAIRS)
+                self.assertEqual(saved_q, EXPECTED_Q_PAIRS)
 
     def test_text_has_no_pointer_literal_or_literal_pool(self):
         code_end = self.payload.symbols["string_npa_ass_library_init"] - self.layout.text_vmaddr

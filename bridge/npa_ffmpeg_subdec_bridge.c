@@ -37,8 +37,6 @@
  * AVSampleFormat is the same enum in both versions.
  *
  * Deliberately not carried across (both units):
- *   - bits_per_coded_sample: 9.0.2 dropped the context field; nothing in these
- *     two faces reads or writes it.
  *   - frame metadata, frame side data, pkt_pos/pkt_size and reordered_opaque:
  *     9.0.2 dropped some of these fields and the app reads none of them; the
  *     side data stays on the modern frame and is released with it.
@@ -58,9 +56,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <libavutil/mem.h>
 #include <libavutil/avstring.h>
+#include <libavutil/buffer.h>
 #include <libavutil/mathematics.h>
+#include <libavutil/mem.h>
+#include <libavutil/samplefmt.h>
 
 #define NPA_EXPORT __attribute__((visibility("default")))
 
@@ -81,6 +81,7 @@ static int npa_subdec_modern_codec_id(int legacy)
 typedef struct npa_ctx_shadow {
     AVCodecContext *modern;
     AVCodecContext *shadow;
+    const void *published_extradata; /* exact pointer written into shadow (AV1 uses +4) */
     int closed; /* avcodec_close has no 9.0.2 counterpart; see npa_codec_close */
     struct npa_ctx_shadow *next;
 } npa_ctx_shadow;
@@ -126,16 +127,19 @@ static npa_ctx_shadow *npa_ctx_find(const void *ptr)
     return entry;
 }
 
-static void npa_ctx_add(AVCodecContext *modern, AVCodecContext *shadow)
+static npa_ctx_shadow *npa_ctx_add(AVCodecContext *modern, AVCodecContext *shadow)
 {
     npa_ctx_shadow *entry = calloc(1, (size_t)sizeof(*entry));
 
+    if (!entry)
+        abort();
     entry->modern = modern;
     entry->shadow = shadow;
     pthread_mutex_lock(&g_subdec_lock);
     entry->next = g_ctx_shadows;
     g_ctx_shadows = entry;
     pthread_mutex_unlock(&g_subdec_lock);
+    return entry;
 }
 
 static void npa_ctx_remove(const void *shadow)
@@ -172,6 +176,8 @@ static void npa_params_add(AVCodecParameters *modern, AVCodecParameters *shadow)
 {
     npa_params_shadow *entry = calloc(1, (size_t)sizeof(*entry));
 
+    if (!entry)
+        abort();
     entry->modern = modern;
     entry->shadow = shadow;
     pthread_mutex_lock(&g_subdec_lock);
@@ -369,6 +375,12 @@ static void npa_ctx_in(AVCodecContext *modern, const void *shadow)
         (int)NPA_LD(shadow, NPA_LEGACY_CTX_CODEC_ID, unsigned));
     modern->codec_tag = NPA_LD(shadow, NPA_LEGACY_CTX_CODEC_TAG, unsigned);
     modern->bit_rate = NPA_LD(shadow, NPA_LEGACY_CTX_BIT_RATE, int64_t);
+    modern->bits_per_coded_sample =
+        NPA_LD(shadow, NPA_LEGACY_CTX_BITS_PER_CODED_SAMPLE, int);
+    modern->bits_per_raw_sample =
+        NPA_LD(shadow, NPA_LEGACY_CTX_BITS_PER_RAW_SAMPLE, int);
+    modern->profile = NPA_LD(shadow, NPA_LEGACY_CTX_PROFILE, int);
+    modern->level = NPA_LD(shadow, NPA_LEGACY_CTX_LEVEL, int);
     modern->time_base = NPA_LD(shadow, NPA_LEGACY_CTX_TIME_BASE, AVRational);
     modern->width = NPA_LD(shadow, NPA_LEGACY_CTX_WIDTH, int);
     modern->height = NPA_LD(shadow, NPA_LEGACY_CTX_HEIGHT, int);
@@ -378,15 +390,23 @@ static void npa_ctx_in(AVCodecContext *modern, const void *shadow)
      * the temporary 4.4.5 source context carries it, and this is the only way
      * the video open path learns the pixel format. */
     modern->pix_fmt = npa_modern_pixfmt(NPA_LD(shadow, NPA_LEGACY_CTX_PIX_FMT, int));
+    modern->has_b_frames = NPA_LD(shadow, NPA_LEGACY_CTX_HAS_B_FRAMES, int);
     modern->sample_aspect_ratio =
         NPA_LD(shadow, NPA_LEGACY_CTX_SAMPLE_ASPECT_RATIO, AVRational);
+    modern->color_range =
+        (enum AVColorRange)NPA_LD(shadow, NPA_LEGACY_CTX_COLOR_RANGE, int);
     modern->color_primaries =
         (enum AVColorPrimaries)NPA_LD(shadow, NPA_LEGACY_CTX_COLOR_PRIMARIES, int);
     modern->color_trc = (enum AVColorTransferCharacteristic)NPA_LD(
         shadow, NPA_LEGACY_CTX_COLOR_TRC, int);
     modern->colorspace = (enum AVColorSpace)NPA_LD(shadow, NPA_LEGACY_CTX_COLORSPACE, int);
+    modern->chroma_sample_location = (enum AVChromaLocation)NPA_LD(
+        shadow, NPA_LEGACY_CTX_CHROMA_SAMPLE_LOCATION, int);
+    modern->field_order =
+        (enum AVFieldOrder)NPA_LD(shadow, NPA_LEGACY_CTX_FIELD_ORDER, int);
     modern->sample_rate = NPA_LD(shadow, NPA_LEGACY_CTX_SAMPLE_RATE, int);
     modern->sample_fmt = (enum AVSampleFormat)NPA_LD(shadow, NPA_LEGACY_CTX_SAMPLE_FMT, int);
+    modern->frame_size = NPA_LD(shadow, NPA_LEGACY_CTX_FRAME_SIZE, int);
     modern->block_align = NPA_LD(shadow, NPA_LEGACY_CTX_BLOCK_ALIGN, int);
     modern->thread_count = NPA_LD(shadow, NPA_LEGACY_CTX_THREAD_COUNT, int);
     modern->thread_type = NPA_LD(shadow, NPA_LEGACY_CTX_THREAD_TYPE, int);
@@ -394,6 +414,9 @@ static void npa_ctx_in(AVCodecContext *modern, const void *shadow)
         (enum AVDiscard)NPA_LD(shadow, NPA_LEGACY_CTX_SKIP_LOOP_FILTER, int);
     modern->skip_idct = (enum AVDiscard)NPA_LD(shadow, NPA_LEGACY_CTX_SKIP_IDCT, int);
     modern->skip_frame = (enum AVDiscard)NPA_LD(shadow, NPA_LEGACY_CTX_SKIP_FRAME, int);
+    modern->initial_padding = NPA_LD(shadow, NPA_LEGACY_CTX_INITIAL_PADDING, int);
+    modern->trailing_padding = NPA_LD(shadow, NPA_LEGACY_CTX_TRAILING_PADDING, int);
+    modern->seek_preroll = NPA_LD(shadow, NPA_LEGACY_CTX_SEEK_PREROLL, int);
     modern->pkt_timebase = NPA_LD(shadow, NPA_LEGACY_CTX_PKT_TIMEBASE, AVRational);
     if (layout || channels) {
         npa_layout_from_legacy_mask(&modern->ch_layout, layout);
@@ -416,8 +439,47 @@ static void npa_ctx_in(AVCodecContext *modern, const void *shadow)
     }
 }
 
-static void npa_ctx_out(void *shadow, const AVCodecContext *modern)
+/* Refresh decoder-updated output properties into the legacy shadow without
+ * touching extradata, codec, skip_*, pkt_timebase or sub_text_format. */
+static void npa_ctx_sync_decoded_props(void *shadow, const AVCodecContext *modern)
 {
+    NPA_ST(shadow, NPA_LEGACY_CTX_WIDTH, int, modern->width);
+    NPA_ST(shadow, NPA_LEGACY_CTX_HEIGHT, int, modern->height);
+    /* Format values cross in the legacy direction (spec section 3.3): the app
+     * hands whatever it reads here straight to sws_getContext and to its own
+     * 4.4-numbered format table. */
+    NPA_ST(shadow, NPA_LEGACY_CTX_PIX_FMT, int,
+           npa_pix_fmt_to_legacy((int)modern->pix_fmt));
+    NPA_ST(shadow, NPA_LEGACY_CTX_SAMPLE_ASPECT_RATIO, AVRational,
+           modern->sample_aspect_ratio);
+    NPA_ST(shadow, NPA_LEGACY_CTX_HAS_B_FRAMES, int, modern->has_b_frames);
+    NPA_ST(shadow, NPA_LEGACY_CTX_COLOR_RANGE, int, (int)modern->color_range);
+    NPA_ST(shadow, NPA_LEGACY_CTX_COLOR_PRIMARIES, int, (int)modern->color_primaries);
+    NPA_ST(shadow, NPA_LEGACY_CTX_COLOR_TRC, int, (int)modern->color_trc);
+    NPA_ST(shadow, NPA_LEGACY_CTX_COLORSPACE, int, (int)modern->colorspace);
+    NPA_ST(shadow, NPA_LEGACY_CTX_CHROMA_SAMPLE_LOCATION, int,
+           (int)modern->chroma_sample_location);
+    NPA_ST(shadow, NPA_LEGACY_CTX_FIELD_ORDER, int, (int)modern->field_order);
+    NPA_ST(shadow, NPA_LEGACY_CTX_BITS_PER_RAW_SAMPLE, int,
+           modern->bits_per_raw_sample);
+    NPA_ST(shadow, NPA_LEGACY_CTX_PROFILE, int, modern->profile);
+    NPA_ST(shadow, NPA_LEGACY_CTX_LEVEL, int, modern->level);
+    NPA_ST(shadow, NPA_LEGACY_CTX_SAMPLE_RATE, int, modern->sample_rate);
+    NPA_ST(shadow, NPA_LEGACY_CTX_SAMPLE_FMT, int, (int)modern->sample_fmt);
+    NPA_ST(shadow, NPA_LEGACY_CTX_FRAME_SIZE, int, modern->frame_size);
+    NPA_ST(shadow, NPA_LEGACY_CTX_CHANNELS, int, modern->ch_layout.nb_channels);
+    /* The audio frame consumer reads this (sub_100A89A28 @0x100A89CA0) and
+     * falls back to av_get_default_channel_layout when it is zero, so the
+     * round trip through the shadow has to carry the real mask. */
+    NPA_ST(shadow, NPA_LEGACY_CTX_CHANNEL_LAYOUT, int64_t,
+           npa_legacy_mask_from_layout(&modern->ch_layout));
+}
+
+static void npa_ctx_out(npa_ctx_shadow *entry)
+{
+    void *shadow = entry->shadow;
+    const AVCodecContext *modern = entry->modern;
+
     NPA_ST(shadow, NPA_LEGACY_CTX_CODEC_TYPE, int, (int)modern->codec_type);
     /*
      * The app reads codec before it decodes anything - sub_100A04BCC bails out
@@ -436,38 +498,25 @@ static void npa_ctx_out(void *shadow, const AVCodecContext *modern)
             extra = npa_av1_extradata_legacy(extra, extra_size, &extra_size);
         NPA_ST(shadow, NPA_LEGACY_CTX_EXTRADATA, void *, (void *)(uintptr_t)extra);
         NPA_ST(shadow, NPA_LEGACY_CTX_EXTRADATA_SIZE, int, extra_size);
+        entry->published_extradata = extra;
     }
     NPA_ST(shadow, NPA_LEGACY_CTX_CODEC_ID, unsigned,
            (unsigned)npa_codec_id_to_legacy((int)modern->codec_id));
     NPA_ST(shadow, NPA_LEGACY_CTX_CODEC_TAG, unsigned, modern->codec_tag);
     NPA_ST(shadow, NPA_LEGACY_CTX_BIT_RATE, int64_t, modern->bit_rate);
+    NPA_ST(shadow, NPA_LEGACY_CTX_BITS_PER_CODED_SAMPLE, int,
+           modern->bits_per_coded_sample);
     NPA_ST(shadow, NPA_LEGACY_CTX_TIME_BASE, AVRational, modern->time_base);
-    NPA_ST(shadow, NPA_LEGACY_CTX_WIDTH, int, modern->width);
-    NPA_ST(shadow, NPA_LEGACY_CTX_HEIGHT, int, modern->height);
-    /* Format values cross in the legacy direction (spec section 3.3): the app
-     * hands whatever it reads here straight to sws_getContext and to its own
-     * 4.4-numbered format table. */
-    NPA_ST(shadow, NPA_LEGACY_CTX_PIX_FMT, int,
-           npa_pix_fmt_to_legacy((int)modern->pix_fmt));
-    NPA_ST(shadow, NPA_LEGACY_CTX_SAMPLE_ASPECT_RATIO, AVRational,
-           modern->sample_aspect_ratio);
-    NPA_ST(shadow, NPA_LEGACY_CTX_COLOR_PRIMARIES, int, (int)modern->color_primaries);
-    NPA_ST(shadow, NPA_LEGACY_CTX_COLOR_TRC, int, (int)modern->color_trc);
-    NPA_ST(shadow, NPA_LEGACY_CTX_COLORSPACE, int, (int)modern->colorspace);
-    NPA_ST(shadow, NPA_LEGACY_CTX_SAMPLE_RATE, int, modern->sample_rate);
-    NPA_ST(shadow, NPA_LEGACY_CTX_CHANNELS, int, modern->ch_layout.nb_channels);
-    /* The audio frame consumer reads this (sub_100A89A28 @0x100A89CA0) and
-     * falls back to av_get_default_channel_layout when it is zero, so the
-     * round trip through the shadow has to carry the real mask. */
-    NPA_ST(shadow, NPA_LEGACY_CTX_CHANNEL_LAYOUT, int64_t,
-           npa_legacy_mask_from_layout(&modern->ch_layout));
-    NPA_ST(shadow, NPA_LEGACY_CTX_SAMPLE_FMT, int, (int)modern->sample_fmt);
+    npa_ctx_sync_decoded_props(shadow, modern);
     NPA_ST(shadow, NPA_LEGACY_CTX_BLOCK_ALIGN, int, modern->block_align);
     NPA_ST(shadow, NPA_LEGACY_CTX_THREAD_COUNT, int, modern->thread_count);
     NPA_ST(shadow, NPA_LEGACY_CTX_THREAD_TYPE, int, modern->thread_type);
     NPA_ST(shadow, NPA_LEGACY_CTX_SKIP_LOOP_FILTER, int, (int)modern->skip_loop_filter);
     NPA_ST(shadow, NPA_LEGACY_CTX_SKIP_IDCT, int, (int)modern->skip_idct);
     NPA_ST(shadow, NPA_LEGACY_CTX_SKIP_FRAME, int, (int)modern->skip_frame);
+    NPA_ST(shadow, NPA_LEGACY_CTX_INITIAL_PADDING, int, modern->initial_padding);
+    NPA_ST(shadow, NPA_LEGACY_CTX_TRAILING_PADDING, int, modern->trailing_padding);
+    NPA_ST(shadow, NPA_LEGACY_CTX_SEEK_PREROLL, int, modern->seek_preroll);
     NPA_ST(shadow, NPA_LEGACY_CTX_PKT_TIMEBASE, AVRational, modern->pkt_timebase);
     NPA_ST(shadow, NPA_LEGACY_CTX_SUBTITLE_HEADER, void *, modern->subtitle_header);
     NPA_ST(shadow, NPA_LEGACY_CTX_SUBTITLE_HEADER_SIZE, int, modern->subtitle_header_size);
@@ -643,12 +692,22 @@ static AVCodecContext *npa_ctx_of(void *ptr, AVCodecContext **temp)
 
     *temp = NULL;
     if (entry) {
+        void *shadow_extra = NPA_LD(entry->shadow, NPA_LEGACY_CTX_EXTRADATA, void *);
+        int was_published = (shadow_extra == NULL ||
+                             shadow_extra == entry->published_extradata);
+
         /* The shadow is the app's copy of the object: everything it wrote since
          * the last crossing has to reach the modern one before it is used, or
          * the app's codec id, extradata and time base are silently ignored. */
         npa_ctx_in(entry->modern, entry->shadow);
-        /* The refresh replaces extradata, which the shadow borrows. */
-        npa_ctx_out(entry->shadow, entry->modern);
+        if (was_published) {
+            /* The refresh replaces extradata, which the shadow borrows. */
+            npa_ctx_out(entry);
+        } else {
+            /* shadow->extradata holds a legacy 4.4.5 buffer (e.g. written by
+             * sub_100A8A4F8); keep it intact until free_context releases it. */
+            entry->published_extradata = NULL;
+        }
         return entry->modern;
     }
     if (!ptr)
@@ -778,6 +837,8 @@ static void npa_sub_add(AVSubtitle *app, AVSubtitle *modern)
 {
     npa_sub_shadow *entry = calloc(1, (size_t)sizeof(*entry));
 
+    if (!entry)
+        abort();
     entry->app = app;
     entry->modern = modern;
     pthread_mutex_lock(&g_subdec_lock);
@@ -894,6 +955,7 @@ static AVCodecContext *npa_shadow_avcodec_alloc_context3(const AVCodec *codec)
 {
     AVCodecContext *modern = avcodec_alloc_context3(codec);
     AVCodecContext *shadow;
+    npa_ctx_shadow *entry;
 
     if (!modern)
         return NULL;
@@ -902,8 +964,8 @@ static AVCodecContext *npa_shadow_avcodec_alloc_context3(const AVCodec *codec)
         avcodec_free_context(&modern);
         return NULL;
     }
-    npa_ctx_add(modern, shadow);
-    npa_ctx_out(shadow, modern);
+    entry = npa_ctx_add(modern, shadow);
+    npa_ctx_out(entry);
     /*
      * 9.0.2 no longer has sub_text_format, so npa_ctx_out cannot carry it. Its
      * 4.4.x default is FF_SUB_TEXT_FMT_ASS_WITH_TIMINGS (options_table.h), and
@@ -930,7 +992,14 @@ static void npa_shadow_avcodec_free_context(AVCodecContext **pavctx)
     {
         npa_ctx_shadow *entry = npa_ctx_find(shadow);
         AVCodecContext *modern = entry->modern;
+        void *shadow_extra = NPA_LD(shadow, NPA_LEGACY_CTX_EXTRADATA, void *);
+        const void *published = entry->published_extradata;
+
         npa_ctx_remove(shadow);
+        /* Match 4.4.5 avcodec_free_context() for legacy-allocated extradata
+         * (e.g. sub_100A8A4F8 / SPDIF) without touching borrowed modern buffers. */
+        if (shadow_extra && shadow_extra != published)
+            av_free(shadow_extra);
         avcodec_free_context(&modern);
     }
     free(shadow);
@@ -941,6 +1010,7 @@ static int npa_shadow_avcodec_open2(AVCodecContext *avctx, const AVCodec *codec,
                                         AVDictionary **options)
 {
     npa_ctx_shadow *entry = npa_ctx_find(avctx);
+    AVDictionary *modern_opts = NULL;
     int ret;
 
     if (!entry)
@@ -951,9 +1021,17 @@ static int npa_shadow_avcodec_open2(AVCodecContext *avctx, const AVCodec *codec,
         NPA_LD(avctx, NPA_LEGACY_CTX_HW_FRAMES_CTX, void *) ||
         NPA_LD(avctx, NPA_LEGACY_CTX_GET_FORMAT, void *))
         abort();
+    if (options && *options) {
+        modern_opts = npa_legacy_dict_take(*options);
+        *options = NULL;
+    }
+    /* Do not free a replaced shadow->extradata here: callers passing a temp
+     * buffer directly to open2 (like the lifetime probe) may release it. */
     npa_ctx_in(entry->modern, avctx);
-    ret = avcodec_open2(entry->modern, codec, options);
-    npa_ctx_out(avctx, entry->modern);
+    ret = avcodec_open2(entry->modern, codec, options ? &modern_opts : NULL);
+    if (options)
+        *options = modern_opts;
+    npa_ctx_out(entry);
     if (ret >= 0)
         entry->closed = 0;
     return ret;
@@ -1025,14 +1103,18 @@ static int npa_shadow_avcodec_parameters_to_context(AVCodecContext *ctx,
     npa_ctx_shadow *entry = npa_ctx_find(ctx);
     AVCodecParameters *temp = NULL;
     AVCodecParameters *modern_par;
+    void *old_extra;
     int ret;
 
     if (!entry)
         abort();
+    old_extra = NPA_LD(entry->shadow, NPA_LEGACY_CTX_EXTRADATA, void *);
     npa_ctx_in(entry->modern, entry->shadow);
     modern_par = npa_params_of((void *)par, &temp);
     ret = avcodec_parameters_to_context(entry->modern, modern_par);
-    npa_ctx_out(entry->shadow, entry->modern);
+    if (old_extra && old_extra != entry->published_extradata)
+        av_free(old_extra);
+    npa_ctx_out(entry);
     if (temp)
         avcodec_parameters_free(&temp);
     return ret;
@@ -1054,8 +1136,8 @@ NPA_EXPORT int npa_subdec_avcodec_decode_subtitle2(AVCodecContext *avctx, AVSubt
      * the canvas dimensions learned by the PGS decoder. sub_text_format stays
      * in the shadow and is read directly by the ASS conversion below. */
     entry->modern->pkt_timebase = NPA_LD(avctx, NPA_LEGACY_CTX_PKT_TIMEBASE, AVRational);
-    /* The app frees each decoded subtitle before reusing the structure
-     * (sub_100A04BCC ends with avsubtitle_free on every path). */
+    /* A previously materialised non-empty subtitle at this address must have
+     * been released before the slot is reused. */
     if (npa_sub_find(sub))
         abort();
     modern = av_mallocz(sizeof(*modern));
@@ -1089,10 +1171,15 @@ NPA_EXPORT int npa_subdec_avcodec_decode_subtitle2(AVCodecContext *avctx, AVSubt
             NPA_SUB_TEXT_FMT_ASS_WITH_TIMINGS)
         npa_sub_convert_ass(avctx, modern, packet);
     av_packet_free(&packet);
-    /* The app releases the output on every return path. Keep an empty owned
-     * subtitle registered too, after discarding any partial decode resources. */
-    if (ret < 0 || !got)
+    /* Host sub_100A04BCC returns directly without calling avsubtitle_free when
+     * ret < 0 or got == 0, so never register an empty/error subtitle. */
+    if (ret < 0 || !got) {
         avsubtitle_free(modern);
+        av_free(modern);
+        memset(sub, 0, (size_t)NPA_LEGACY_SUB_SIZE);
+        *got_sub_ptr = 0;
+        return ret;
+    }
     npa_sub_add(sub, modern);
     npa_sub_materialise(sub, modern);
     *got_sub_ptr = got;
@@ -1107,8 +1194,15 @@ NPA_EXPORT void npa_subdec_avsubtitle_free(AVSubtitle *sub)
     if (!sub)
         return;
     entry = npa_sub_find(sub);
-    if (!entry)
+    if (!entry) {
+        const struct npa_legacy_subtitle *lsub = (const void *)sub;
+
+        if (lsub->num_rects == 0 && lsub->rects == NULL) {
+            memset(sub, 0, (size_t)NPA_LEGACY_SUB_SIZE);
+            return;
+        }
         abort();
+    }
     /* npa_sub_remove releases the entry, so the modern object has to be taken
      * out of it first. */
     modern = entry->modern;
@@ -1256,13 +1350,22 @@ static void npa_frame_wipe(struct npa_legacy_frame *frame)
         if (!npa_frame_ref_is_ours(frame->buf[i]))
             abort();
         legacy_ref_release((struct npa_legacy_avbuffer_ref **)&frame->buf[i]);
+        frame->data[i] = NULL;
+        frame->linesize[i] = 0;
     }
-    if (frame->extended_buf || frame->nb_extended_buf)
+    if (frame->nb_extended_buf < 0 || (frame->nb_extended_buf > 0 && !frame->extended_buf))
         abort();
-    /* This unit never builds the >8-channel pointer array, so anything but the
-     * inline one is a state it does not model. */
+    for (i = 0; i < (unsigned)frame->nb_extended_buf; i++) {
+        if (!frame->extended_buf[i])
+            continue;
+        if (!npa_frame_ref_is_ours(frame->extended_buf[i]))
+            abort();
+        legacy_ref_release((struct npa_legacy_avbuffer_ref **)&frame->extended_buf[i]);
+    }
+    av_freep(&frame->extended_buf);
+    frame->nb_extended_buf = 0;
     if (frame->extended_data && frame->extended_data != frame->data)
-        abort();
+        av_freep(&frame->extended_data);
     frame->extended_data = frame->data;
 }
 
@@ -1285,46 +1388,90 @@ static void npa_frame_materialise(struct npa_legacy_frame *frame, AVFrame *moder
     struct npa_legacy_avbuffer *buffer;
     unsigned i;
     unsigned planes = 0;
+    int is_planar_gt8 = !is_video &&
+                        av_sample_fmt_is_planar((enum AVSampleFormat)modern->format) &&
+                        modern->ch_layout.nb_channels > 8;
 
     if (modern->hw_frames_ctx)
         abort(); /* hardware frames are outside this unit */
-    if (modern->extended_buf || modern->nb_extended_buf)
-        abort(); /* more planes than the legacy array can point at */
-    if (modern->ch_layout.nb_channels > 8)
-        abort(); /* would need the extended pointer array */
-    for (i = 0; i < 8; i++)
-        if (modern->data[i])
-            planes++;
-    if (!planes)
-        abort();
+    if (is_planar_gt8) {
+        planes = (unsigned)modern->ch_layout.nb_channels;
+        if (!modern->extended_data || modern->nb_extended_buf < 0 ||
+            (modern->nb_extended_buf > 0 && !modern->extended_buf))
+            abort();
+        for (i = 0; i < planes; i++)
+            if (!modern->extended_data[i])
+                abort();
+    } else {
+        if (modern->extended_buf || modern->nb_extended_buf)
+            abort(); /* more planes than the legacy inline array can point at */
+        for (i = 0; i < 8; i++)
+            if (modern->data[i])
+                planes++;
+        if (!planes)
+            abort();
+    }
 
     buffer = calloc(1, sizeof(*buffer));
     if (!buffer)
         abort();
-    buffer->data = modern->data[0];
+    buffer->data = is_planar_gt8 ? modern->extended_data[0] : modern->data[0];
     buffer->size = modern->buf[0] ? (int)modern->buf[0]->size : 0;
+    buffer->flags = AV_BUFFER_FLAG_READONLY;
     buffer->free = npa_frame_buffer_free;
     buffer->opaque = modern;
     atomic_init(&buffer->refcount, planes);
 
-    for (i = 0; i < 8; i++) {
-        struct npa_legacy_avbuffer_ref *ref;
-
-        if (!modern->data[i])
-            continue;
-        ref = calloc(1, sizeof(*ref));
-        if (!ref)
+    if (is_planar_gt8) {
+        frame->extended_data = av_mallocz((size_t)planes * sizeof(*frame->extended_data));
+        frame->extended_buf =
+            av_mallocz((size_t)(planes - 8) * sizeof(*frame->extended_buf));
+        if (!frame->extended_data || !frame->extended_buf)
             abort();
-        ref->buffer = buffer;
-        ref->data = modern->data[i];
-        ref->size = modern->buf[i] ? (int)modern->buf[i]->size
-                                   : (modern->buf[0] ? (int)modern->buf[0]->size : 0);
-        frame->buf[i] = ref;
-        frame->data[i] = modern->data[i];
-        frame->linesize[i] = modern->linesize[i];
-    }
+        frame->nb_extended_buf = (int)(planes - 8);
+        for (i = 0; i < planes; i++) {
+            struct npa_legacy_avbuffer_ref *ref = calloc(1, sizeof(*ref));
 
-    frame->extended_data = frame->data;
+            if (!ref)
+                abort();
+            ref->buffer = buffer;
+            ref->data = modern->extended_data[i];
+            if (i < 8) {
+                ref->size = modern->buf[i] ? (int)modern->buf[i]->size
+                                           : (modern->buf[0] ? (int)modern->buf[0]->size : 0);
+                frame->buf[i] = ref;
+                frame->data[i] = modern->extended_data[i];
+                frame->linesize[i] = modern->linesize[i];
+            } else {
+                int eb = (int)(i - 8);
+
+                ref->size = (modern->extended_buf && eb < modern->nb_extended_buf &&
+                             modern->extended_buf[eb])
+                                ? (int)modern->extended_buf[eb]->size
+                                : (modern->buf[0] ? (int)modern->buf[0]->size : 0);
+                frame->extended_buf[eb] = ref;
+            }
+            frame->extended_data[i] = modern->extended_data[i];
+        }
+    } else {
+        for (i = 0; i < 8; i++) {
+            struct npa_legacy_avbuffer_ref *ref;
+
+            if (!modern->data[i])
+                continue;
+            ref = calloc(1, sizeof(*ref));
+            if (!ref)
+                abort();
+            ref->buffer = buffer;
+            ref->data = modern->data[i];
+            ref->size = modern->buf[i] ? (int)modern->buf[i]->size
+                                       : (modern->buf[0] ? (int)modern->buf[0]->size : 0);
+            frame->buf[i] = ref;
+            frame->data[i] = modern->data[i];
+            frame->linesize[i] = modern->linesize[i];
+        }
+        frame->extended_data = frame->data;
+    }
     frame->width = modern->width;
     frame->height = modern->height;
     frame->nb_samples = modern->nb_samples;
@@ -1430,6 +1577,7 @@ NPA_EXPORT int npa_codec_avcodec_receive_frame(AVCodecContext *avctx, void *lega
         return ret;
     }
     npa_frame_materialise(frame, modern, entry->modern->codec_type == AVMEDIA_TYPE_VIDEO);
+    npa_ctx_sync_decoded_props(avctx, entry->modern);
     return 0;
 }
 

@@ -8,11 +8,13 @@
 #include <CoreGraphics/CoreGraphics.h>
 #include <dispatch/dispatch.h>
 #include <dlfcn.h>
+#include <limits.h>
 #include <math.h>
 #include <objc/message.h>
 #include <objc/objc.h>
 #include <objc/runtime.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,21 +22,53 @@
 
 #include "renderer-pp-hdr-bindings.h"
 
+extern void *objc_autoreleasePoolPush(void);
+extern void objc_autoreleasePoolPop(void *pool);
+
 #define NPA_EXPORT __attribute__((visibility("default")))
 
-/* Frozen renderer layout: the transfer function sits at +0x1B8 and the
- * MetalVideoView at +0x1E0. */
+/* Frozen renderer layout: transfer at +0x1B8, pixel format at +0x1C0,
+ * allocation/geometry dirty flags at +0x1C8/+0x1C9, and MetalVideoView at +0x1E0. */
+#define NPA_RENDERER_DISPLAY_LINK 0x170
+#define NPA_RENDERER_TARGET_W 0x198
+#define NPA_RENDERER_TARGET_H 0x19C
 #define NPA_RENDERER_TRANSFER 0x1B8
+#define NPA_RENDERER_PIXEL_FORMAT 0x1C0
+#define NPA_RENDERER_NEEDS_TEX_ALLOC 0x1C8
+#define NPA_RENDERER_NEEDS_GEOM_REBUILD 0x1C9
+#define NPA_RENDERER_VIDEO_W 0x1D8
+#define NPA_RENDERER_VIDEO_H 0x1DC
 #define NPA_RENDERER_VIEW 0x1E0
 #define NPA_RENDERER_DEVICE 0x1E8
-#define NPA_RENDERER_LIBRARY 0x1F8
 #define NPA_RENDERER_QUEUE 0x1F0
+#define NPA_RENDERER_LIBRARY 0x1F8
+#define NPA_RENDERER_PIPELINE 0x200
 #define NPA_RENDERER_VERTEX_BUFFER 0x208
 #define NPA_RENDERER_COLOR_CONTROL 0x218
 #define NPA_RENDERER_TEXTURE_Y 0x220
 #define NPA_RENDERER_TEXTURE_CBCR 0x228
 #define NPA_RENDERER_TEXTURE_CB 0x230
 #define NPA_RENDERER_TEXTURE_CR 0x238
+#define NPA_RENDERER_MUTEX 0x270
+
+#define NPA_FRAME_W 0x18
+#define NPA_FRAME_H 0x1C
+#define NPA_FRAME_PIX_FMT 0x2C
+#define NPA_FRAME_AVFRAME 0x40
+#define NPA_FRAME_PLANES_OFFSET 0x48
+#define NPA_AVFRAME_W 0x68
+#define NPA_AVFRAME_H 0x6C
+#define NPA_AVFRAME_COLOR_RANGE 0x180
+#define NPA_AVCOL_RANGE_JPEG 2
+
+#define NPA_MTL_R8_UNORM 10UL
+#define NPA_MTL_R16_UNORM 20UL
+#define NPA_MTL_RG8_UNORM 30UL
+#define NPA_MTL_RG16_UNORM 60UL
+#define NPA_MTL_RGBA16_FLOAT 115UL
+#define NPA_MTL_TEX_USAGE_SHADER_READ 1UL
+#define NPA_MAX_TEX_DIM 16384
+#define NPA_STRIP_ROWS 64
 
 #define NPA_TRANSFER_PQ 16
 #define NPA_TRANSFER_HLG 18
@@ -338,8 +372,7 @@ static const NPAKernelSpec NPA_KERNELS[] = {
 #define NPA_KERNEL_COUNT (sizeof(NPA_KERNELS) / sizeof(NPA_KERNELS[0]))
 
 typedef id (*NPAOriginalShaderSourceFn)(void *renderer, int mode, int flag);
-/* Same frozen lookup serves the draw wrapper; the two share the caller table
- * because each has its own call site. */
+/* Same frozen lookup serves the draw wrapper through the caller table. */
 typedef void (*NPAOriginalDrawFn)(void *renderer);
 
 typedef struct {
@@ -354,9 +387,82 @@ typedef struct {
     int hdr;
 } NPALayerContext;
 
+typedef struct {
+    int debanding;
+    int kernel;
+    int kernel_up;
+    int antiring_down;
+    int antiring_up;
+    int antialiasing;
+    int edr;
+} NPAPrefs;
+
+typedef struct {
+    uint8_t *data[4];
+    int32_t linesize[4];
+} NPAFramePlanes;
+
+typedef enum {
+    NPA_SW_KIND_UNSUPPORTED = 0,
+    NPA_SW_KIND_BIPLANAR,
+    NPA_SW_KIND_PLANAR_YUV,
+    NPA_SW_KIND_GRAY,
+    NPA_SW_KIND_PACKED_422,
+    NPA_SW_KIND_RGB_PACKED,
+    NPA_SW_KIND_RGB_PLANAR,
+    NPA_SW_KIND_PAL8,
+    NPA_SW_KIND_AYUV64,
+} NPASwKind;
+
+enum {
+    NPA_PACK_YUYV422 = 1,
+    NPA_PACK_UYVY422 = 2,
+    NPA_PACK_YVYU422 = 3,
+    NPA_PACK_Y210 = 4,
+
+    NPA_RGB_24 = 1,
+    NPA_BGR_24 = 2,
+    NPA_ARGB_32 = 3,
+    NPA_RGBA_32 = 4,
+    NPA_ABGR_32 = 5,
+    NPA_BGRA_32 = 6,
+    NPA_RGB_48 = 7,
+    NPA_BGR_48 = 8,
+    NPA_RGBA_64 = 9,
+    NPA_BGRA_64 = 10,
+    NPA_RGB_565 = 11,
+    NPA_BGR_565 = 12,
+    NPA_RGB_555 = 13,
+    NPA_BGR_555 = 14,
+    NPA_RGB_444 = 15,
+    NPA_BGR_444 = 16,
+    NPA_X2RGB10 = 17,
+    NPA_XYZ12 = 18,
+};
+
+typedef struct {
+    NPASwKind kind;
+    int depth;
+    int shift_in;
+    int big_endian;
+    int hsub;
+    int vsub;
+    int swap_uv;
+    int force_full;
+    int layout;
+    int sample_step;
+} NPASwFormatInfo;
+
 static SEL npa_sel(const char *name)
 {
     return sel_registerName(name);
+}
+
+static id npa_nsstring(const char *text)
+{
+    return ((id (*)(id, SEL, const char *))objc_msgSend)(
+        (id)objc_getClass("NSString"), npa_sel("stringWithUTF8String:"), text
+    );
 }
 
 static void npa_hdr_log(const char *message, int status)
@@ -377,25 +483,276 @@ static void npa_hdr_log_kernel(int kernel, int kernel_up, int antiring,
             transfer, hdr, edr);
 }
 
-/* The original shader generator is reached through the frozen table; the
- * caller offset identifies the host build. */
-static NPAOriginalShaderSourceFn npa_call_original_shader_source(void *caller)
+/* Resolve the calling site against the frozen binding table. */
+static int npa_find_caller_binding(void *caller, uintptr_t *out_base, size_t *out_index)
 {
     Dl_info info;
     if (!dladdr(caller, &info) || !info.dli_fbase) {
         npa_hdr_log("renderer caller image is unavailable", -1);
-        return NULL;
+        return 0;
     }
     uintptr_t base = (uintptr_t)info.dli_fbase;
     uintptr_t address = (uintptr_t)caller;
-    for (size_t index = 0; index < sizeof(renderer_bindings) / sizeof(renderer_bindings[0]); index++) {
+    size_t count = sizeof(renderer_bindings) / sizeof(renderer_bindings[0]);
+    for (size_t index = 0; index < count; index++) {
         const struct renderer_binding *binding = &renderer_bindings[index];
         if (address >= base && address - base == binding->caller) {
-            return (NPAOriginalShaderSourceFn)(base + binding->original);
+            *out_base = base;
+            *out_index = index;
+            return 1;
         }
     }
     npa_hdr_log("shader caller does not match a supported host", -1);
+    return 0;
+}
+
+static NPAOriginalShaderSourceFn npa_call_original_shader_source(void *caller)
+{
+    uintptr_t base = 0;
+    size_t index = 0;
+    if (!npa_find_caller_binding(caller, &base, &index)) {
+        return NULL;
+    }
+    return (NPAOriginalShaderSourceFn)(base + renderer_bindings[index].original);
+}
+
+static NPAOriginalShaderSourceFn npa_host_shader_source_for_binding(uintptr_t base, size_t index)
+{
+    size_t count = sizeof(renderer_bindings) / sizeof(renderer_bindings[0]);
+    for (size_t first = 0; first < count; first++) {
+        if (memcmp(renderer_bindings[first].pin, renderer_bindings[index].pin, 32) == 0) {
+            return (NPAOriginalShaderSourceFn)(base + renderer_bindings[first].original);
+        }
+    }
     return NULL;
+}
+
+/* Classify legacy FFmpeg 4.4.x AVPixelFormat IDs (LIBAVUTIL_VERSION_MAJOR=56). */
+static NPASwFormatInfo npa_classify_sw_format(int pix_fmt)
+{
+    NPASwFormatInfo f = {0};
+    switch (pix_fmt) {
+    /* Biplanar 2-plane Y + interleaved CbCr */
+    case 23:  /* NV12 */
+        f = (NPASwFormatInfo){NPA_SW_KIND_BIPLANAR, 8, 0, 0, 1, 1, 0, 0, 0, 0}; break;
+    case 24:  /* NV21 */
+        f = (NPASwFormatInfo){NPA_SW_KIND_BIPLANAR, 8, 0, 0, 1, 1, 1, 0, 0, 0}; break;
+    case 103: /* NV16 (4:2:2) */
+        f = (NPASwFormatInfo){NPA_SW_KIND_BIPLANAR, 8, 0, 0, 1, 0, 0, 0, 0, 0}; break;
+    case 191: /* NV24 (4:4:4) */
+        f = (NPASwFormatInfo){NPA_SW_KIND_BIPLANAR, 8, 0, 0, 0, 0, 0, 0, 0, 0}; break;
+    case 192: /* NV42 (4:4:4, swapped UV) */
+        f = (NPASwFormatInfo){NPA_SW_KIND_BIPLANAR, 8, 0, 0, 0, 0, 1, 0, 0, 0}; break;
+    case 161: /* P010LE (high 10 bits) */
+        f = (NPASwFormatInfo){NPA_SW_KIND_BIPLANAR, 10, 6, 0, 1, 1, 0, 0, 0, 0}; break;
+    case 162: /* P010BE */
+        f = (NPASwFormatInfo){NPA_SW_KIND_BIPLANAR, 10, 6, 1, 1, 1, 0, 0, 0, 0}; break;
+    case 172: /* P016LE (also host VT 'x420' 10-bit code) */
+        f = (NPASwFormatInfo){NPA_SW_KIND_BIPLANAR, 16, 0, 0, 1, 1, 0, 0, 0, 0}; break;
+    case 173: /* P016BE */
+        f = (NPASwFormatInfo){NPA_SW_KIND_BIPLANAR, 16, 0, 1, 1, 1, 0, 0, 0, 0}; break;
+    case 104: /* NV20LE (4:2:2, low 10 bits -> <<6) */
+        f = (NPASwFormatInfo){NPA_SW_KIND_BIPLANAR, 10, 0, 0, 1, 0, 0, 0, 0, 0}; break;
+    case 105: /* NV20BE */
+        f = (NPASwFormatInfo){NPA_SW_KIND_BIPLANAR, 10, 0, 1, 1, 0, 0, 0, 0, 0}; break;
+
+    /* Planar 8-bit YUV / YUVA (alpha ignored) */
+    case 0:  case 33: /* YUV420P, YUVA420P */
+        f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 8, 0, 0, 1, 1, 0, 0, 0, 0}; break;
+    case 4:  case 80: /* YUV422P, YUVA422P */
+        f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 8, 0, 0, 1, 0, 0, 0, 0, 0}; break;
+    case 5:  case 81: /* YUV444P, YUVA444P */
+        f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 8, 0, 0, 0, 0, 0, 0, 0, 0}; break;
+    case 6:  /* YUV410P */
+        f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 8, 0, 0, 2, 2, 0, 0, 0, 0}; break;
+    case 7:  /* YUV411P */
+        f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 8, 0, 0, 2, 0, 0, 0, 0, 0}; break;
+    case 31: /* YUV440P */
+        f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 8, 0, 0, 0, 1, 0, 0, 0, 0}; break;
+    case 12: /* YUVJ420P */
+        f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 8, 0, 0, 1, 1, 0, 1, 0, 0}; break;
+    case 13: /* YUVJ422P */
+        f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 8, 0, 0, 1, 0, 0, 1, 0, 0}; break;
+    case 14: /* YUVJ444P */
+        f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 8, 0, 0, 0, 0, 0, 1, 0, 0}; break;
+    case 32: /* YUVJ440P */
+        f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 8, 0, 0, 0, 1, 0, 1, 0, 0}; break;
+    case 140: /* YUVJ411P */
+        f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 8, 0, 0, 2, 0, 0, 1, 0, 0}; break;
+
+    /* Planar 9-bit YUV / YUVA */
+    case 61: case 82: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 9, 0, 1, 1, 1, 0, 0, 0, 0}; break;
+    case 62: case 83: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 9, 0, 0, 1, 1, 0, 0, 0, 0}; break;
+    case 71: case 84: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 9, 0, 1, 1, 0, 0, 0, 0, 0}; break;
+    case 72: case 85: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 9, 0, 0, 1, 0, 0, 0, 0, 0}; break;
+    case 67: case 86: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 9, 0, 1, 0, 0, 0, 0, 0, 0}; break;
+    case 68: case 87: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 9, 0, 0, 0, 0, 0, 0, 0, 0}; break;
+
+    /* Planar 10-bit YUV / YUVA */
+    case 63: case 88: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 10, 0, 1, 1, 1, 0, 0, 0, 0}; break;
+    case 64: case 89: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 10, 0, 0, 1, 1, 0, 0, 0, 0}; break;
+    case 65: case 90: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 10, 0, 1, 1, 0, 0, 0, 0, 0}; break;
+    case 66: case 91: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 10, 0, 0, 1, 0, 0, 0, 0, 0}; break;
+    case 69: case 92: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 10, 0, 1, 0, 0, 0, 0, 0, 0}; break;
+    case 70: case 93: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 10, 0, 0, 0, 0, 0, 0, 0, 0}; break;
+    case 154:         f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 10, 0, 0, 0, 1, 0, 0, 0, 0}; break;
+    case 155:         f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 10, 0, 1, 0, 1, 0, 0, 0, 0}; break;
+
+    /* Planar 12-bit YUV / YUVA */
+    case 124:          f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 12, 0, 1, 1, 1, 0, 0, 0, 0}; break;
+    case 125:          f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 12, 0, 0, 1, 1, 0, 0, 0, 0}; break;
+    case 128: case 187:f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 12, 0, 1, 1, 0, 0, 0, 0, 0}; break;
+    case 129: case 188:f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 12, 0, 0, 1, 0, 0, 0, 0, 0}; break;
+    case 132: case 189:f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 12, 0, 1, 0, 0, 0, 0, 0, 0}; break;
+    case 133: case 190:f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 12, 0, 0, 0, 0, 0, 0, 0, 0}; break;
+    case 156:          f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 12, 0, 0, 0, 1, 0, 0, 0, 0}; break;
+    case 157:          f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 12, 0, 1, 0, 1, 0, 0, 0, 0}; break;
+
+    /* Planar 14-bit YUV */
+    case 126: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 14, 0, 1, 1, 1, 0, 0, 0, 0}; break;
+    case 127: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 14, 0, 0, 1, 1, 0, 0, 0, 0}; break;
+    case 130: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 14, 0, 1, 1, 0, 0, 0, 0, 0}; break;
+    case 131: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 14, 0, 0, 1, 0, 0, 0, 0, 0}; break;
+    case 134: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 14, 0, 1, 0, 0, 0, 0, 0, 0}; break;
+    case 135: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 14, 0, 0, 0, 0, 0, 0, 0, 0}; break;
+
+    /* Planar 16-bit YUV / YUVA (47..52 are LE then BE; 94..99 are BE then LE) */
+    case 47: case 95: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 16, 0, 0, 1, 1, 0, 0, 0, 0}; break;
+    case 48: case 94: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 16, 0, 1, 1, 1, 0, 0, 0, 0}; break;
+    case 49: case 97: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 16, 0, 0, 1, 0, 0, 0, 0, 0}; break;
+    case 50: case 96: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 16, 0, 1, 1, 0, 0, 0, 0, 0}; break;
+    case 51: case 99: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 16, 0, 0, 0, 0, 0, 0, 0, 0}; break;
+    case 52: case 98: f = (NPASwFormatInfo){NPA_SW_KIND_PLANAR_YUV, 16, 0, 1, 0, 0, 0, 0, 0, 0}; break;
+
+    /* Grayscale (+ ignored alpha) */
+    case 8:   f = (NPASwFormatInfo){NPA_SW_KIND_GRAY, 8,  0, 0, 0, 0, 0, 0, 0, 1}; break;
+    case 58:  f = (NPASwFormatInfo){NPA_SW_KIND_GRAY, 8,  0, 0, 0, 0, 0, 0, 0, 2}; break;
+    case 175: f = (NPASwFormatInfo){NPA_SW_KIND_GRAY, 9,  0, 1, 0, 0, 0, 0, 0, 2}; break;
+    case 176: f = (NPASwFormatInfo){NPA_SW_KIND_GRAY, 9,  0, 0, 0, 0, 0, 0, 0, 2}; break;
+    case 170: f = (NPASwFormatInfo){NPA_SW_KIND_GRAY, 10, 0, 1, 0, 0, 0, 0, 0, 2}; break;
+    case 171: f = (NPASwFormatInfo){NPA_SW_KIND_GRAY, 10, 0, 0, 0, 0, 0, 0, 0, 2}; break;
+    case 168: f = (NPASwFormatInfo){NPA_SW_KIND_GRAY, 12, 0, 1, 0, 0, 0, 0, 0, 2}; break;
+    case 169: f = (NPASwFormatInfo){NPA_SW_KIND_GRAY, 12, 0, 0, 0, 0, 0, 0, 0, 2}; break;
+    case 183: f = (NPASwFormatInfo){NPA_SW_KIND_GRAY, 14, 0, 1, 0, 0, 0, 0, 0, 2}; break;
+    case 184: f = (NPASwFormatInfo){NPA_SW_KIND_GRAY, 14, 0, 0, 0, 0, 0, 0, 0, 2}; break;
+    case 29:  f = (NPASwFormatInfo){NPA_SW_KIND_GRAY, 16, 0, 1, 0, 0, 0, 0, 0, 2}; break;
+    case 30:  f = (NPASwFormatInfo){NPA_SW_KIND_GRAY, 16, 0, 0, 0, 0, 0, 0, 0, 2}; break;
+    case 111: f = (NPASwFormatInfo){NPA_SW_KIND_GRAY, 16, 0, 1, 0, 0, 0, 0, 0, 4}; break;
+    case 112: f = (NPASwFormatInfo){NPA_SW_KIND_GRAY, 16, 0, 0, 0, 0, 0, 0, 0, 4}; break;
+
+    /* Packed 4:2:2 YUV */
+    case 1:   f = (NPASwFormatInfo){NPA_SW_KIND_PACKED_422, 8,  0, 0, 1, 0, 0, 0, NPA_PACK_YUYV422, 4}; break;
+    case 15:  f = (NPASwFormatInfo){NPA_SW_KIND_PACKED_422, 8,  0, 0, 1, 0, 0, 0, NPA_PACK_UYVY422, 4}; break;
+    case 110: f = (NPASwFormatInfo){NPA_SW_KIND_PACKED_422, 8,  0, 0, 1, 0, 0, 0, NPA_PACK_YVYU422, 4}; break;
+    case 194: f = (NPASwFormatInfo){NPA_SW_KIND_PACKED_422, 10, 6, 1, 1, 0, 0, 0, NPA_PACK_Y210,    8}; break;
+    case 195: f = (NPASwFormatInfo){NPA_SW_KIND_PACKED_422, 10, 6, 0, 1, 0, 0, 0, NPA_PACK_Y210,    8}; break;
+
+    /* Packed RGB */
+    case 2:   f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 8,  0, 0, 0, 0, 0, 0, NPA_RGB_24,  3}; break;
+    case 3:   f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 8,  0, 0, 0, 0, 0, 0, NPA_BGR_24,  3}; break;
+    case 25: case 120: f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 8,  0, 0, 0, 0, 0, 0, NPA_ARGB_32, 4}; break;
+    case 26: case 121: f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 8,  0, 0, 0, 0, 0, 0, NPA_RGBA_32, 4}; break;
+    case 27: case 122: f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 8,  0, 0, 0, 0, 0, 0, NPA_ABGR_32, 4}; break;
+    case 28: case 123: f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 8,  0, 0, 0, 0, 0, 0, NPA_BGRA_32, 4}; break;
+    case 34:  f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 16, 0, 1, 0, 0, 0, 0, NPA_RGB_48,  6}; break;
+    case 35:  f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 16, 0, 0, 0, 0, 0, 0, NPA_RGB_48,  6}; break;
+    case 59:  f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 16, 0, 1, 0, 0, 0, 0, NPA_BGR_48,  6}; break;
+    case 60:  f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 16, 0, 0, 0, 0, 0, 0, NPA_BGR_48,  6}; break;
+    case 106: f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 16, 0, 1, 0, 0, 0, 0, NPA_RGBA_64, 8}; break;
+    case 107: f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 16, 0, 0, 0, 0, 0, 0, NPA_RGBA_64, 8}; break;
+    case 108: f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 16, 0, 1, 0, 0, 0, 0, NPA_BGRA_64, 8}; break;
+    case 109: f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 16, 0, 0, 0, 0, 0, 0, NPA_BGRA_64, 8}; break;
+
+    /* Planar GBR / GBRA (data[0]=G, data[1]=B, data[2]=R, alpha ignored) */
+    case 73:  case 113: f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PLANAR, 8,  0, 0, 0, 0, 0, 0, 0, 1}; break;
+    case 74:            f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PLANAR, 9,  0, 1, 0, 0, 0, 0, 0, 2}; break;
+    case 75:            f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PLANAR, 9,  0, 0, 0, 0, 0, 0, 0, 2}; break;
+    case 76:  case 165: f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PLANAR, 10, 0, 1, 0, 0, 0, 0, 0, 2}; break;
+    case 77:  case 166: f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PLANAR, 10, 0, 0, 0, 0, 0, 0, 0, 2}; break;
+    case 136: case 163: f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PLANAR, 12, 0, 1, 0, 0, 0, 0, 0, 2}; break;
+    case 137: case 164: f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PLANAR, 12, 0, 0, 0, 0, 0, 0, 0, 2}; break;
+    case 138:           f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PLANAR, 14, 0, 1, 0, 0, 0, 0, 0, 2}; break;
+    case 139:           f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PLANAR, 14, 0, 0, 0, 0, 0, 0, 0, 2}; break;
+    case 78:  case 114: f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PLANAR, 16, 0, 1, 0, 0, 0, 0, 0, 2}; break;
+    case 79:  case 115: f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PLANAR, 16, 0, 0, 0, 0, 0, 0, 0, 2}; break;
+
+    /* Palette RGB (data[0]=indices, data[1]=256x uint32 0xAARRGGBB) */
+    case 11:  f = (NPASwFormatInfo){NPA_SW_KIND_PAL8, 8, 0, 0, 0, 0, 0, 0, 0, 1}; break;
+
+    /* 15/16-bit packed RGB (36..43 BE then LE; 54..57 LE then BE) */
+    case 36:  f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 16, 0, 1, 0, 0, 0, 0, NPA_RGB_565, 2}; break;
+    case 37:  f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 16, 0, 0, 0, 0, 0, 0, NPA_RGB_565, 2}; break;
+    case 38:  f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 16, 0, 1, 0, 0, 0, 0, NPA_RGB_555, 2}; break;
+    case 39:  f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 16, 0, 0, 0, 0, 0, 0, NPA_RGB_555, 2}; break;
+    case 40:  f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 16, 0, 1, 0, 0, 0, 0, NPA_BGR_565, 2}; break;
+    case 41:  f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 16, 0, 0, 0, 0, 0, 0, NPA_BGR_565, 2}; break;
+    case 42:  f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 16, 0, 1, 0, 0, 0, 0, NPA_BGR_555, 2}; break;
+    case 43:  f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 16, 0, 0, 0, 0, 0, 0, NPA_BGR_555, 2}; break;
+    case 54:  f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 16, 0, 0, 0, 0, 0, 0, NPA_RGB_444, 2}; break;
+    case 55:  f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 16, 0, 1, 0, 0, 0, 0, NPA_RGB_444, 2}; break;
+    case 56:  f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 16, 0, 0, 0, 0, 0, 0, NPA_BGR_444, 2}; break;
+    case 57:  f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 16, 0, 1, 0, 0, 0, 0, NPA_BGR_444, 2}; break;
+
+    /* Packed 10-bit RGB & 12-bit XYZ */
+    case 196: f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 10, 0, 0, 0, 0, 0, 0, NPA_X2RGB10, 4}; break;
+    case 197: f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 10, 0, 1, 0, 0, 0, 0, NPA_X2RGB10, 4}; break;
+    case 101: f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 12, 4, 0, 0, 0, 0, 0, NPA_XYZ12,   6}; break;
+    case 102: f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PACKED, 12, 4, 1, 0, 0, 0, 0, NPA_XYZ12,   6}; break;
+
+    /* Packed 16-bit AYUV 4:4:4 ([A, Y, Cb, Cr]) */
+    case 158: f = (NPASwFormatInfo){NPA_SW_KIND_AYUV64, 16, 0, 0, 0, 0, 0, 0, 0, 8}; break;
+    case 159: f = (NPASwFormatInfo){NPA_SW_KIND_AYUV64, 16, 0, 1, 0, 0, 0, 0, 0, 8}; break;
+
+    /* IEEE-754 float grayscale & planar GBR(A) */
+    case 185: f = (NPASwFormatInfo){NPA_SW_KIND_GRAY, 32, 0, 1, 0, 0, 0, 0, 0, 4}; break;
+    case 186: f = (NPASwFormatInfo){NPA_SW_KIND_GRAY, 32, 0, 0, 0, 0, 0, 0, 0, 4}; break;
+    case 177: case 179: f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PLANAR, 32, 0, 1, 0, 0, 0, 0, 0, 4}; break;
+    case 178: case 180: f = (NPASwFormatInfo){NPA_SW_KIND_RGB_PLANAR, 32, 0, 0, 0, 0, 0, 0, 0, 4}; break;
+    default:
+        break;
+    }
+    return f;
+}
+
+typedef void *(*NPASwsGetCachedContextFn)(
+    void *ctx, int srcW, int srcH, int srcFormat,
+    int dstW, int dstH, int dstFormat, int flags,
+    void *srcFilter, void *dstFilter, const double *param
+);
+typedef int (*NPASwsScaleFn)(
+    void *ctx, const uint8_t *const srcSlice[], const int srcStride[],
+    int srcSliceY, int srcSliceH, uint8_t *const dst[], const int dstStride[]
+);
+typedef void (*NPASwsFreeContextFn)(void *ctx);
+
+static int npa_resolve_sws(NPASwsGetCachedContextFn *get_ctx,
+                           NPASwsScaleFn *scale,
+                           NPASwsFreeContextFn *free_ctx)
+{
+    *get_ctx = (NPASwsGetCachedContextFn)dlsym(RTLD_DEFAULT, "npa_sws_getCachedContext");
+    *scale = (NPASwsScaleFn)dlsym(RTLD_DEFAULT, "npa_sws_scale");
+    *free_ctx = (NPASwsFreeContextFn)dlsym(RTLD_DEFAULT, "npa_sws_freeContext");
+    return *get_ctx && *scale && *free_ctx;
+}
+
+static int npa_effective_shader_mode(int raw_pixfmt, int passed_mode)
+{
+    NPASwFormatInfo info = npa_classify_sw_format(raw_pixfmt);
+    if (info.kind == NPA_SW_KIND_BIPLANAR) {
+        return 23;
+    }
+    if (info.kind != NPA_SW_KIND_UNSUPPORTED && raw_pixfmt != 172) {
+        return 0;
+    }
+    if (raw_pixfmt >= 0 && raw_pixfmt != 172) {
+        NPASwsGetCachedContextFn g = NULL;
+        NPASwsScaleFn s = NULL;
+        NPASwsFreeContextFn f = NULL;
+        if (npa_resolve_sws(&g, &s, &f)) {
+            return 0;
+        }
+    }
+    return passed_mode;
 }
 
 static int npa_append(NPABuffer *buffer, const char *text, size_t length)
@@ -969,6 +1326,598 @@ static void npa_configure_layer_async(void *renderer, int transfer, int hdr)
     dispatch_async_f(dispatch_get_main_queue(), config, npa_configure_layer);
 }
 
+/* ---- Software upload helpers (high-bit planar & biplanar pass-through) -- */
+
+static int npa_valid_plane_stride(int stride, size_t row_bytes)
+{
+    if (stride == INT_MIN) {
+        return 0;
+    }
+    int magnitude = stride < 0 ? -stride : stride;
+    return (size_t)magnitude >= row_bytes;
+}
+
+static inline uint16_t npa_read_u16(const uint8_t *p, int big_endian)
+{
+    if (big_endian) {
+        return (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
+    }
+    return (uint16_t)(((uint16_t)p[1] << 8) | p[0]);
+}
+
+static inline uint32_t npa_read_u32(const uint8_t *p, int big_endian)
+{
+    if (big_endian) {
+        return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16)
+             | ((uint32_t)p[2] << 8)  | (uint32_t)p[3];
+    }
+    return ((uint32_t)p[3] << 24) | ((uint32_t)p[2] << 16)
+         | ((uint32_t)p[1] << 8)  | (uint32_t)p[0];
+}
+
+static inline uint32_t npa_read_f32_u16(const uint8_t *p, int big_endian)
+{
+    uint32_t bits = npa_read_u32(p, big_endian);
+    float val = 0.0f;
+    memcpy(&val, &bits, sizeof(val));
+    if (!(val > 0.0f)) return 0u;
+    if (val >= 1.0f) return 65535u;
+    return (uint32_t)lroundf(val * 65535.0f);
+}
+
+static inline uint32_t npa_srgb_encode_u16(float c)
+{
+    if (!(c > 0.0f)) return 0u;
+    if (c >= 1.0f) return 65535u;
+    float e = (c <= 0.0031308f) ? (12.92f * c) : (1.055f * powf(c, 1.0f / 2.4f) - 0.055f);
+    if (e >= 1.0f) return 65535u;
+    return (uint32_t)lroundf(e * 65535.0f);
+}
+
+static inline uint16_t npa_full_to_video_y16(uint32_t raw, int depth)
+{
+    uint32_t maxv = (1u << depth) - 1u;
+    if (raw > maxv) raw = maxv;
+    return (uint16_t)(4096u + ((uint64_t)raw * 56064u + (maxv >> 1)) / maxv);
+}
+
+static inline uint16_t npa_full_to_video_c16(uint32_t raw, int depth)
+{
+    uint32_t maxv = (1u << depth) - 1u;
+    uint32_t mid = 1u << (depth - 1);
+    if (raw > maxv) raw = maxv;
+    if (raw <= mid) {
+        return (uint16_t)(32768u - ((uint64_t)(mid - raw) * 28672u + (mid >> 1)) / mid);
+    }
+    uint32_t span = maxv - mid;
+    return (uint16_t)(32768u + ((uint64_t)(raw - mid) * 28672u + (span >> 1)) / span);
+}
+
+static inline uint32_t npa_norm_rgb16(uint32_t raw, int depth)
+{
+    if (depth == 16) return raw > 65535u ? 65535u : raw;
+    if (depth == 8) return (raw & 0xFFu) * 257u;
+    uint32_t maxv = (1u << depth) - 1u;
+    if (raw > maxv) raw = maxv;
+    return (uint32_t)(((uint64_t)raw * 65535u + (maxv >> 1)) / maxv);
+}
+
+static inline void npa_rgb_to_ycbcr16(uint32_t r, uint32_t g, uint32_t b,
+                                    uint16_t *out_y, uint16_t *out_cb, uint16_t *out_cr)
+{
+    int64_t y = 4096 + (11919 * (int64_t)r + 40097 * (int64_t)g + 4048 * (int64_t)b + 32767) / 65535;
+    int64_t cb = 32768 + (-6570 * (int64_t)r - 22102 * (int64_t)g + 28672 * (int64_t)b) / 65535;
+    int64_t cr = 32768 + (28672 * (int64_t)r - 26042 * (int64_t)g - 2630 * (int64_t)b) / 65535;
+    *out_y = (uint16_t)(y < 4096 ? 4096 : (y > 60160 ? 60160 : y));
+    *out_cb = (uint16_t)(cb < 4096 ? 4096 : (cb > 61440 ? 61440 : cb));
+    *out_cr = (uint16_t)(cr < 4096 ? 4096 : (cr > 61440 ? 61440 : cr));
+}
+
+static void npa_release(void *object);
+
+static void npa_replace_slot(id *slot, id value)
+{
+    id old = *slot;
+    if (old == value) {
+        return;
+    }
+    *slot = value;
+    npa_release(old);
+}
+
+static id npa_ensure_texture(id device, id *slot, int *created,
+                             unsigned long format, int width, int height,
+                             int force_realloc)
+{
+    *created = 0;
+    id current = *slot;
+    if (!force_realloc && current) {
+        unsigned long cw = ((unsigned long (*)(id, SEL))objc_msgSend)(current, npa_sel("width"));
+        unsigned long ch = ((unsigned long (*)(id, SEL))objc_msgSend)(current, npa_sel("height"));
+        unsigned long cf = ((unsigned long (*)(id, SEL))objc_msgSend)(current, npa_sel("pixelFormat"));
+        if (cw == (unsigned long)width && ch == (unsigned long)height && cf == format) {
+            return current;
+        }
+    }
+    void *pool = objc_autoreleasePoolPush();
+    id desc = ((id (*)(id, SEL, unsigned long, unsigned long, unsigned long, BOOL))objc_msgSend)(
+        (id)objc_getClass("MTLTextureDescriptor"),
+        npa_sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"),
+        format, (unsigned long)width, (unsigned long)height, NO
+    );
+    if (!desc) {
+        objc_autoreleasePoolPop(pool);
+        return NULL;
+    }
+    ((void (*)(id, SEL, unsigned long))objc_msgSend)(desc, npa_sel("setUsage:"), NPA_MTL_TEX_USAGE_SHADER_READ);
+    id tex = ((id (*)(id, SEL, id))objc_msgSend)(device, npa_sel("newTextureWithDescriptor:"), desc);
+    objc_autoreleasePoolPop(pool);
+    if (!tex) {
+        return NULL;
+    }
+    npa_replace_slot(slot, tex);
+    *created = 1;
+    return tex;
+}
+
+typedef struct {
+    struct { unsigned long x, y, z; } origin;
+    struct { unsigned long width, height, depth; } size;
+} NPAMTLRegion;
+
+static void npa_tex_replace_rows(id tex, int y, int width, int rows,
+                                 const void *bytes, unsigned long bytes_per_row)
+{
+    NPAMTLRegion region = {{0UL, (unsigned long)y, 0UL}, {(unsigned long)width, (unsigned long)rows, 1UL}};
+    ((void (*)(id, SEL, NPAMTLRegion, unsigned long, const void *, unsigned long))objc_msgSend)(
+        tex, npa_sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"),
+        region, 0UL, bytes, bytes_per_row
+    );
+}
+
+static int npa_upload_single_plane(id tex, const uint8_t *src, int stride,
+                                   int width, int height, int depth, int shift_in,
+                                   int big_endian, int full_range, int is_chroma,
+                                   int is_biplanar_chroma, int swap_uv,
+                                   int dst_is_16bit, int src_sample_step)
+{
+    int comps = is_biplanar_chroma ? 2 : 1;
+    int src_bpp = src_sample_step > 0 ? src_sample_step : (depth > 8 ? 2 : 1) * comps;
+    size_t src_row_bytes = (size_t)width * (size_t)src_bpp;
+    if (!src || !npa_valid_plane_stride(stride, src_row_bytes)) {
+        return 0;
+    }
+    int need_convert = (stride < 0) || big_endian || full_range || swap_uv
+        || (src_sample_step > 0 && src_sample_step != (depth > 8 ? 2 : 1))
+        || (depth > 8 && ((16 - depth) != shift_in))
+        || (depth == 8 && dst_is_16bit);
+    if (!need_convert) {
+        npa_tex_replace_rows(tex, 0, width, height, src, (unsigned long)stride);
+        return 1;
+    }
+
+    size_t dst_bpp = (dst_is_16bit ? 2U : 1U) * (size_t)comps;
+    size_t dst_row_bytes = (size_t)width * dst_bpp;
+    int strip_h = height < NPA_STRIP_ROWS ? height : NPA_STRIP_ROWS;
+    uint8_t *strip = malloc(dst_row_bytes * (size_t)strip_h);
+    if (!strip) {
+        return 0;
+    }
+    int shift_out = depth < 16 ? (16 - depth) : 0;
+    uint32_t mask = depth < 32 ? ((1u << depth) - 1u) : 0xFFFFFFFFu;
+    for (int y0 = 0; y0 < height; y0 += strip_h) {
+        int nh = height - y0 < strip_h ? height - y0 : strip_h;
+        for (int r = 0; r < nh; r++) {
+            const uint8_t *sp = src + (ptrdiff_t)(y0 + r) * (ptrdiff_t)stride;
+            uint8_t *dp = strip + (size_t)r * dst_row_bytes;
+            if (!dst_is_16bit) {
+                if (is_biplanar_chroma && swap_uv) {
+                    for (int x = 0; x < width; x++) {
+                        dp[x * 2] = sp[x * 2 + 1];
+                        dp[x * 2 + 1] = sp[x * 2];
+                    }
+                } else if (src_sample_step > 1 && comps == 1) {
+                    for (int x = 0; x < width; x++) {
+                        dp[x] = sp[(size_t)x * (size_t)src_sample_step];
+                    }
+                } else {
+                    memcpy(dp, sp, dst_row_bytes);
+                }
+            } else {
+                uint16_t *dp16 = (uint16_t *)dp;
+                if (depth == 32 && !is_biplanar_chroma) {
+                    for (int x = 0; x < width; x++) {
+                        uint32_t s = npa_read_f32_u16(sp + (size_t)x * 4U, big_endian);
+                        dp16[x] = full_range
+                            ? (is_chroma ? npa_full_to_video_c16(s, 16) : npa_full_to_video_y16(s, 16))
+                            : (uint16_t)s;
+                    }
+                } else if (depth == 8) {
+                    if (is_biplanar_chroma) {
+                        for (int x = 0; x < width; x++) {
+                            uint32_t u = sp[x * 2 + (swap_uv ? 1 : 0)];
+                            uint32_t v = sp[x * 2 + (swap_uv ? 0 : 1)];
+                            dp16[x * 2] = full_range ? npa_full_to_video_c16(u, 8) : (uint16_t)(u << 8);
+                            dp16[x * 2 + 1] = full_range ? npa_full_to_video_c16(v, 8) : (uint16_t)(v << 8);
+                        }
+                    } else {
+                        size_t step = src_sample_step > 0 ? (size_t)src_sample_step : 1U;
+                        for (int x = 0; x < width; x++) {
+                            uint32_t s = sp[(size_t)x * step];
+                            dp16[x] = full_range
+                                ? (is_chroma ? npa_full_to_video_c16(s, 8) : npa_full_to_video_y16(s, 8))
+                                : (uint16_t)(s << 8);
+                        }
+                    }
+                } else if (is_biplanar_chroma) {
+                    for (int x = 0; x < width; x++) {
+                        uint32_t u = (npa_read_u16(sp + x * 4 + (swap_uv ? 2 : 0), big_endian) >> shift_in) & mask;
+                        uint32_t v = (npa_read_u16(sp + x * 4 + (swap_uv ? 0 : 2), big_endian) >> shift_in) & mask;
+                        dp16[x * 2] = full_range ? npa_full_to_video_c16(u, depth) : (uint16_t)(u << shift_out);
+                        dp16[x * 2 + 1] = full_range ? npa_full_to_video_c16(v, depth) : (uint16_t)(v << shift_out);
+                    }
+                } else {
+                    size_t step = src_sample_step > 0 ? (size_t)src_sample_step : 2U;
+                    for (int x = 0; x < width; x++) {
+                        uint32_t s = (npa_read_u16(sp + (size_t)x * step, big_endian) >> shift_in) & mask;
+                        dp16[x] = full_range
+                            ? (is_chroma ? npa_full_to_video_c16(s, depth) : npa_full_to_video_y16(s, depth))
+                            : (uint16_t)(s << shift_out);
+                    }
+                }
+            }
+        }
+        npa_tex_replace_rows(tex, y0, width, nh, strip, (unsigned long)dst_row_bytes);
+    }
+    free(strip);
+    return 1;
+}
+
+static int npa_upload_packed_422(id tex_y, id tex_cb, id tex_cr,
+                                 const NPAFramePlanes *planes, int width, int height,
+                                 const NPASwFormatInfo *fmt, int full_range)
+{
+    int cw = (width + 1) >> 1;
+    size_t src_row_bytes = (size_t)cw * (size_t)fmt->sample_step;
+    if (!planes->data[0] || !npa_valid_plane_stride(planes->linesize[0], src_row_bytes)) {
+        return 0;
+    }
+    int strip_h = height < NPA_STRIP_ROWS ? height : NPA_STRIP_ROWS;
+    uint16_t *sy = malloc((size_t)width * 2U * (size_t)strip_h);
+    uint16_t *su = malloc((size_t)cw * 2U * (size_t)strip_h);
+    uint16_t *sv = malloc((size_t)cw * 2U * (size_t)strip_h);
+    if (!sy || !su || !sv) {
+        free(sy); free(su); free(sv);
+        return 0;
+    }
+    for (int y0 = 0; y0 < height; y0 += strip_h) {
+        int nh = height - y0 < strip_h ? height - y0 : strip_h;
+        for (int r = 0; r < nh; r++) {
+            const uint8_t *sp = planes->data[0] + (ptrdiff_t)(y0 + r) * (ptrdiff_t)planes->linesize[0];
+            uint16_t *dy = sy + (size_t)r * (size_t)width;
+            uint16_t *du = su + (size_t)r * (size_t)cw;
+            uint16_t *dv = sv + (size_t)r * (size_t)cw;
+            for (int pair = 0; pair < cw; pair++) {
+                uint32_t y_a, y_b, u, v;
+                if (fmt->layout == NPA_PACK_Y210) {
+                    const uint8_t *p = sp + (size_t)pair * 8U;
+                    y_a = (npa_read_u16(p + 0, fmt->big_endian) >> 6) & 0x3FFu;
+                    u   = (npa_read_u16(p + 2, fmt->big_endian) >> 6) & 0x3FFu;
+                    y_b = (npa_read_u16(p + 4, fmt->big_endian) >> 6) & 0x3FFu;
+                    v   = (npa_read_u16(p + 6, fmt->big_endian) >> 6) & 0x3FFu;
+                    dy[pair * 2] = full_range ? npa_full_to_video_y16(y_a, 10) : (uint16_t)(y_a << 6);
+                    if (pair * 2 + 1 < width) {
+                        dy[pair * 2 + 1] = full_range ? npa_full_to_video_y16(y_b, 10) : (uint16_t)(y_b << 6);
+                    }
+                    du[pair] = full_range ? npa_full_to_video_c16(u, 10) : (uint16_t)(u << 6);
+                    dv[pair] = full_range ? npa_full_to_video_c16(v, 10) : (uint16_t)(v << 6);
+                } else {
+                    const uint8_t *p = sp + (size_t)pair * 4U;
+                    if (fmt->layout == NPA_PACK_UYVY422) {
+                        u = p[0]; y_a = p[1]; v = p[2]; y_b = p[3];
+                    } else if (fmt->layout == NPA_PACK_YVYU422) {
+                        y_a = p[0]; v = p[1]; y_b = p[2]; u = p[3];
+                    } else {
+                        y_a = p[0]; u = p[1]; y_b = p[2]; v = p[3];
+                    }
+                    dy[pair * 2] = full_range ? npa_full_to_video_y16(y_a, 8) : (uint16_t)(y_a << 8);
+                    if (pair * 2 + 1 < width) {
+                        dy[pair * 2 + 1] = full_range ? npa_full_to_video_y16(y_b, 8) : (uint16_t)(y_b << 8);
+                    }
+                    du[pair] = full_range ? npa_full_to_video_c16(u, 8) : (uint16_t)(u << 8);
+                    dv[pair] = full_range ? npa_full_to_video_c16(v, 8) : (uint16_t)(v << 8);
+                }
+            }
+        }
+        npa_tex_replace_rows(tex_y, y0, width, nh, sy, (unsigned long)((size_t)width * 2U));
+        npa_tex_replace_rows(tex_cb, y0, cw, nh, su, (unsigned long)((size_t)cw * 2U));
+        npa_tex_replace_rows(tex_cr, y0, cw, nh, sv, (unsigned long)((size_t)cw * 2U));
+    }
+    free(sy); free(su); free(sv);
+    return 1;
+}
+
+static int npa_upload_rgb_to_planar16(id tex_y, id tex_cb, id tex_cr,
+                                      const NPAFramePlanes *planes, int width, int height,
+                                      const NPASwFormatInfo *fmt)
+{
+    size_t row_bytes = (size_t)width * (size_t)fmt->sample_step;
+    if (fmt->kind == NPA_SW_KIND_RGB_PLANAR) {
+        if (!planes->data[0] || !planes->data[1] || !planes->data[2]
+            || !npa_valid_plane_stride(planes->linesize[0], row_bytes)
+            || !npa_valid_plane_stride(planes->linesize[1], row_bytes)
+            || !npa_valid_plane_stride(planes->linesize[2], row_bytes)) {
+            return 0;
+        }
+    } else if (!planes->data[0] || !npa_valid_plane_stride(planes->linesize[0], row_bytes)) {
+        return 0;
+    }
+
+    int strip_h = height < NPA_STRIP_ROWS ? height : NPA_STRIP_ROWS;
+    size_t plane_strip = (size_t)width * 2U * (size_t)strip_h;
+    uint16_t *sy = malloc(plane_strip);
+    uint16_t *su = malloc(plane_strip);
+    uint16_t *sv = malloc(plane_strip);
+    if (!sy || !su || !sv) {
+        free(sy); free(su); free(sv);
+        return 0;
+    }
+    uint32_t mask = fmt->depth < 32 ? ((1u << fmt->depth) - 1u) : 0xFFFFFFFFu;
+    for (int y0 = 0; y0 < height; y0 += strip_h) {
+        int nh = height - y0 < strip_h ? height - y0 : strip_h;
+        for (int r = 0; r < nh; r++) {
+            int row = y0 + r;
+            uint16_t *dy = sy + (size_t)r * (size_t)width;
+            uint16_t *du = su + (size_t)r * (size_t)width;
+            uint16_t *dv = sv + (size_t)r * (size_t)width;
+            if (fmt->kind == NPA_SW_KIND_RGB_PLANAR) {
+                const uint8_t *pg = planes->data[0] + (ptrdiff_t)row * (ptrdiff_t)planes->linesize[0];
+                const uint8_t *pb = planes->data[1] + (ptrdiff_t)row * (ptrdiff_t)planes->linesize[1];
+                const uint8_t *pr = planes->data[2] + (ptrdiff_t)row * (ptrdiff_t)planes->linesize[2];
+                for (int x = 0; x < width; x++) {
+                    uint32_t rv, gv, bv;
+                    if (fmt->depth == 32) {
+                        gv = npa_read_f32_u16(pg + (size_t)x * 4U, fmt->big_endian);
+                        bv = npa_read_f32_u16(pb + (size_t)x * 4U, fmt->big_endian);
+                        rv = npa_read_f32_u16(pr + (size_t)x * 4U, fmt->big_endian);
+                    } else if (fmt->depth == 8) {
+                        gv = npa_norm_rgb16(pg[x], 8);
+                        bv = npa_norm_rgb16(pb[x], 8);
+                        rv = npa_norm_rgb16(pr[x], 8);
+                    } else {
+                        gv = npa_norm_rgb16(npa_read_u16(pg + x * 2, fmt->big_endian) & mask, fmt->depth);
+                        bv = npa_norm_rgb16(npa_read_u16(pb + x * 2, fmt->big_endian) & mask, fmt->depth);
+                        rv = npa_norm_rgb16(npa_read_u16(pr + x * 2, fmt->big_endian) & mask, fmt->depth);
+                    }
+                    npa_rgb_to_ycbcr16(rv, gv, bv, &dy[x], &du[x], &dv[x]);
+                }
+            } else {
+                const uint8_t *sp = planes->data[0] + (ptrdiff_t)row * (ptrdiff_t)planes->linesize[0];
+                for (int x = 0; x < width; x++) {
+                    const uint8_t *p = sp + (size_t)x * (size_t)fmt->sample_step;
+                    uint32_t rv = 0, gv = 0, bv = 0;
+                    switch (fmt->layout) {
+                    case NPA_RGB_24:  rv = p[0] * 257u; gv = p[1] * 257u; bv = p[2] * 257u; break;
+                    case NPA_BGR_24:  bv = p[0] * 257u; gv = p[1] * 257u; rv = p[2] * 257u; break;
+                    case NPA_ARGB_32: rv = p[1] * 257u; gv = p[2] * 257u; bv = p[3] * 257u; break;
+                    case NPA_RGBA_32: rv = p[0] * 257u; gv = p[1] * 257u; bv = p[2] * 257u; break;
+                    case NPA_ABGR_32: bv = p[1] * 257u; gv = p[2] * 257u; rv = p[3] * 257u; break;
+                    case NPA_BGRA_32: bv = p[0] * 257u; gv = p[1] * 257u; rv = p[2] * 257u; break;
+                    case NPA_RGB_48:
+                    case NPA_RGBA_64:
+                        rv = npa_read_u16(p + 0, fmt->big_endian);
+                        gv = npa_read_u16(p + 2, fmt->big_endian);
+                        bv = npa_read_u16(p + 4, fmt->big_endian);
+                        break;
+                    case NPA_BGR_48:
+                    case NPA_BGRA_64:
+                        bv = npa_read_u16(p + 0, fmt->big_endian);
+                        gv = npa_read_u16(p + 2, fmt->big_endian);
+                        rv = npa_read_u16(p + 4, fmt->big_endian);
+                        break;
+                    case NPA_RGB_565: {
+                        uint16_t v = npa_read_u16(p, fmt->big_endian);
+                        rv = npa_norm_rgb16((v >> 11) & 0x1Fu, 5);
+                        gv = npa_norm_rgb16((v >> 5)  & 0x3Fu, 6);
+                        bv = npa_norm_rgb16(v & 0x1Fu, 5);
+                        break;
+                    }
+                    case NPA_BGR_565: {
+                        uint16_t v = npa_read_u16(p, fmt->big_endian);
+                        bv = npa_norm_rgb16((v >> 11) & 0x1Fu, 5);
+                        gv = npa_norm_rgb16((v >> 5)  & 0x3Fu, 6);
+                        rv = npa_norm_rgb16(v & 0x1Fu, 5);
+                        break;
+                    }
+                    case NPA_RGB_555: {
+                        uint16_t v = npa_read_u16(p, fmt->big_endian);
+                        rv = npa_norm_rgb16((v >> 10) & 0x1Fu, 5);
+                        gv = npa_norm_rgb16((v >> 5)  & 0x1Fu, 5);
+                        bv = npa_norm_rgb16(v & 0x1Fu, 5);
+                        break;
+                    }
+                    case NPA_BGR_555: {
+                        uint16_t v = npa_read_u16(p, fmt->big_endian);
+                        bv = npa_norm_rgb16((v >> 10) & 0x1Fu, 5);
+                        gv = npa_norm_rgb16((v >> 5)  & 0x1Fu, 5);
+                        rv = npa_norm_rgb16(v & 0x1Fu, 5);
+                        break;
+                    }
+                    case NPA_RGB_444: {
+                        uint16_t v = npa_read_u16(p, fmt->big_endian);
+                        rv = npa_norm_rgb16((v >> 8) & 0x0Fu, 4);
+                        gv = npa_norm_rgb16((v >> 4) & 0x0Fu, 4);
+                        bv = npa_norm_rgb16(v & 0x0Fu, 4);
+                        break;
+                    }
+                    case NPA_BGR_444: {
+                        uint16_t v = npa_read_u16(p, fmt->big_endian);
+                        bv = npa_norm_rgb16((v >> 8) & 0x0Fu, 4);
+                        gv = npa_norm_rgb16((v >> 4) & 0x0Fu, 4);
+                        rv = npa_norm_rgb16(v & 0x0Fu, 4);
+                        break;
+                    }
+                    case NPA_X2RGB10: {
+                        uint32_t v = npa_read_u32(p, fmt->big_endian);
+                        rv = npa_norm_rgb16((v >> 20) & 0x3FFu, 10);
+                        gv = npa_norm_rgb16((v >> 10) & 0x3FFu, 10);
+                        bv = npa_norm_rgb16(v & 0x3FFu, 10);
+                        break;
+                    }
+                    case NPA_XYZ12: {
+                        float x_lin = powf((float)((npa_read_u16(p + 0, fmt->big_endian) >> 4) & 0xFFFu) / 4095.0f, 2.6f);
+                        float y_lin = powf((float)((npa_read_u16(p + 2, fmt->big_endian) >> 4) & 0xFFFu) / 4095.0f, 2.6f);
+                        float z_lin = powf((float)((npa_read_u16(p + 4, fmt->big_endian) >> 4) & 0xFFFu) / 4095.0f, 2.6f);
+                        rv = npa_srgb_encode_u16( 3.2404542f * x_lin - 1.5371385f * y_lin - 0.4985314f * z_lin);
+                        gv = npa_srgb_encode_u16(-0.9692660f * x_lin + 1.8760108f * y_lin + 0.0415560f * z_lin);
+                        bv = npa_srgb_encode_u16( 0.0556434f * x_lin - 0.2040259f * y_lin + 1.0572252f * z_lin);
+                        break;
+                    }
+                    default: break;
+                    }
+                    npa_rgb_to_ycbcr16(rv, gv, bv, &dy[x], &du[x], &dv[x]);
+                }
+            }
+        }
+        unsigned long bpr = (unsigned long)((size_t)width * 2U);
+        npa_tex_replace_rows(tex_y, y0, width, nh, sy, bpr);
+        npa_tex_replace_rows(tex_cb, y0, width, nh, su, bpr);
+        npa_tex_replace_rows(tex_cr, y0, width, nh, sv, bpr);
+    }
+    free(sy); free(su); free(sv);
+    return 1;
+}
+
+static int npa_upload_pal8_to_planar16(id tex_y, id tex_cb, id tex_cr,
+                                       const NPAFramePlanes *planes, int width, int height)
+{
+    if (!planes->data[0] || !planes->data[1]
+        || !npa_valid_plane_stride(planes->linesize[0], (size_t)width)) {
+        return 0;
+    }
+    int strip_h = height < NPA_STRIP_ROWS ? height : NPA_STRIP_ROWS;
+    size_t plane_strip = (size_t)width * 2U * (size_t)strip_h;
+    uint16_t *sy = malloc(plane_strip);
+    uint16_t *su = malloc(plane_strip);
+    uint16_t *sv = malloc(plane_strip);
+    if (!sy || !su || !sv) {
+        free(sy); free(su); free(sv);
+        return 0;
+    }
+    for (int y0 = 0; y0 < height; y0 += strip_h) {
+        int nh = height - y0 < strip_h ? height - y0 : strip_h;
+        for (int r = 0; r < nh; r++) {
+            const uint8_t *sp = planes->data[0] + (ptrdiff_t)(y0 + r) * (ptrdiff_t)planes->linesize[0];
+            uint16_t *dy = sy + (size_t)r * (size_t)width;
+            uint16_t *du = su + (size_t)r * (size_t)width;
+            uint16_t *dv = sv + (size_t)r * (size_t)width;
+            for (int x = 0; x < width; x++) {
+                uint32_t pal = 0;
+                memcpy(&pal, planes->data[1] + (size_t)sp[x] * 4U, sizeof(pal));
+                npa_rgb_to_ycbcr16(((pal >> 16) & 0xFFu) * 257u,
+                                   ((pal >> 8)  & 0xFFu) * 257u,
+                                   (pal & 0xFFu) * 257u,
+                                   &dy[x], &du[x], &dv[x]);
+            }
+        }
+        unsigned long bpr = (unsigned long)((size_t)width * 2U);
+        npa_tex_replace_rows(tex_y, y0, width, nh, sy, bpr);
+        npa_tex_replace_rows(tex_cb, y0, width, nh, su, bpr);
+        npa_tex_replace_rows(tex_cr, y0, width, nh, sv, bpr);
+    }
+    free(sy); free(su); free(sv);
+    return 1;
+}
+
+static int npa_upload_ayuv64_to_planar16(id tex_y, id tex_cb, id tex_cr,
+                                         const NPAFramePlanes *planes, int width, int height,
+                                         int big_endian, int full_range)
+{
+    if (!planes->data[0] || !npa_valid_plane_stride(planes->linesize[0], (size_t)width * 8U)) {
+        return 0;
+    }
+    int strip_h = height < NPA_STRIP_ROWS ? height : NPA_STRIP_ROWS;
+    size_t plane_strip = (size_t)width * 2U * (size_t)strip_h;
+    uint16_t *sy = malloc(plane_strip);
+    uint16_t *su = malloc(plane_strip);
+    uint16_t *sv = malloc(plane_strip);
+    if (!sy || !su || !sv) {
+        free(sy); free(su); free(sv);
+        return 0;
+    }
+    for (int y0 = 0; y0 < height; y0 += strip_h) {
+        int nh = height - y0 < strip_h ? height - y0 : strip_h;
+        for (int r = 0; r < nh; r++) {
+            const uint8_t *sp = planes->data[0] + (ptrdiff_t)(y0 + r) * (ptrdiff_t)planes->linesize[0];
+            uint16_t *dy = sy + (size_t)r * (size_t)width;
+            uint16_t *du = su + (size_t)r * (size_t)width;
+            uint16_t *dv = sv + (size_t)r * (size_t)width;
+            for (int x = 0; x < width; x++) {
+                const uint8_t *p = sp + (size_t)x * 8U;
+                uint32_t yv = npa_read_u16(p + 2, big_endian);
+                uint32_t uv = npa_read_u16(p + 4, big_endian);
+                uint32_t vv = npa_read_u16(p + 6, big_endian);
+                dy[x] = full_range ? npa_full_to_video_y16(yv, 16) : (uint16_t)yv;
+                du[x] = full_range ? npa_full_to_video_c16(uv, 16) : (uint16_t)uv;
+                dv[x] = full_range ? npa_full_to_video_c16(vv, 16) : (uint16_t)vv;
+            }
+        }
+        unsigned long bpr = (unsigned long)((size_t)width * 2U);
+        npa_tex_replace_rows(tex_y, y0, width, nh, sy, bpr);
+        npa_tex_replace_rows(tex_cb, y0, width, nh, su, bpr);
+        npa_tex_replace_rows(tex_cr, y0, width, nh, sv, bpr);
+    }
+    free(sy); free(su); free(sv);
+    return 1;
+}
+
+static int npa_upload_sws_fallback(id device, id *slot_y, id *slot_cbcr, id *slot_cb, id *slot_cr,
+                                   const NPAFramePlanes *planes, int width, int height,
+                                   int pix_fmt, int force_realloc)
+{
+    NPASwsGetCachedContextFn sws_get = NULL;
+    NPASwsScaleFn sws_scale = NULL;
+    NPASwsFreeContextFn sws_free = NULL;
+    if (!npa_resolve_sws(&sws_get, &sws_scale, &sws_free)) {
+        return 0;
+    }
+    int cw = (width + 1) >> 1;
+    int ch = (height + 1) >> 1;
+    void *ctx = sws_get(NULL, width, height, pix_fmt, width, height, 0, 2 /* SWS_BILINEAR */, NULL, NULL, NULL);
+    if (!ctx) {
+        return 0;
+    }
+    uint8_t *dy = malloc((size_t)width * (size_t)height);
+    uint8_t *du = malloc((size_t)cw * (size_t)ch);
+    uint8_t *dv = malloc((size_t)cw * (size_t)ch);
+    if (!dy || !du || !dv) {
+        free(dy); free(du); free(dv);
+        sws_free(ctx);
+        return 0;
+    }
+    const uint8_t *const src_slice[4] = { planes->data[0], planes->data[1], planes->data[2], planes->data[3] };
+    uint8_t *const dst_slice[4] = { dy, du, dv, NULL };
+    const int dst_stride[4] = { width, cw, cw, 0 };
+    int scaled = sws_scale(ctx, src_slice, planes->linesize, 0, height, dst_slice, dst_stride);
+    sws_free(ctx);
+    int ok = 0;
+    if (scaled > 0) {
+        int created = 0;
+        id ty = npa_ensure_texture(device, slot_y, &created, NPA_MTL_R8_UNORM, width, height, force_realloc);
+        id tu = npa_ensure_texture(device, slot_cb, &created, NPA_MTL_R8_UNORM, cw, ch, force_realloc);
+        id tv = npa_ensure_texture(device, slot_cr, &created, NPA_MTL_R8_UNORM, cw, ch, force_realloc);
+        npa_replace_slot(slot_cbcr, NULL);
+        if (ty && tu && tv) {
+            npa_tex_replace_rows(ty, 0, width, height, dy, (unsigned long)width);
+            npa_tex_replace_rows(tu, 0, cw, ch, du, (unsigned long)cw);
+            npa_tex_replace_rows(tv, 0, cw, ch, dv, (unsigned long)cw);
+            ok = 1;
+        }
+    }
+    free(dy); free(du); free(dv);
+    return ok;
+}
+
 /* ---- Separable pre-pass -------------------------------------------------
  *
  * A separable kernel filters one axis into an intermediate and the other axis
@@ -1000,9 +1949,53 @@ typedef struct {
 } NPAPrepass;
 
 /* The scratch cache and private snapshot form one draw transaction. Separate
- * renderer display-link threads can overlap during startup/video handoff. */
+ * renderer display-link threads can overlap during startup/video handoff.
+ * Lock order is strictly: npa_prepass_mutex -> renderer+0x270 mutex. */
+typedef struct {
+    void *renderer;
+    int host_shader_seen;
+    int pending_host_compile;
+    id host_before_library;      /* pointer comparison only, never dereferenced */
+    id host_compiled_library;    /* retained snapshot of last compiled host library */
+    int host_compiled_valid;
+    int host_compiled_transfer;
+    int host_compiled_hdr;
+    int host_compiled_mode;
+    int host_compiled_deint;
+    NPAPrefs host_compiled_prefs;
+
+    id override_library;         /* owned (+1) */
+    id override_pipeline;        /* owned (+1) */
+    int override_attempted;
+    int override_ok;
+    int override_transfer;
+    int override_hdr;            /* -1 = SDR fallback, 0 = ext sRGB, 1 = HDR */
+    int override_mode;
+    int override_deint;
+    NPAPrefs override_prefs;
+
+    id applied_view;             /* pointer comparison only, never dereferenced */
+    int applied_valid;
+    int applied_transfer;
+    int applied_hdr;
+
+    int prefs_cached;
+    uint64_t prefs_gen;
+    NPAPrefs prefs;
+} NPAPipelineState;
+
 static pthread_mutex_t npa_prepass_mutex = PTHREAD_MUTEX_INITIALIZER;
 static NPAPrepass npa_prepass;
+static NPAPipelineState npa_pipe_state;
+
+static pthread_once_t npa_observer_once = PTHREAD_ONCE_INIT;
+static atomic_uint_fast64_t npa_prefs_gen;
+static atomic_int npa_purge_pending;
+static atomic_uintptr_t npa_purge_renderer;
+static atomic_int npa_logged_non_yuv;
+static id npa_observer_instance;
+static Class npa_sentinel_class;
+static char npa_sentinel_key;
 
 static id npa_msg_id(id object, const char *selector)
 {
@@ -1014,6 +2007,30 @@ static void npa_release(void *object)
     if (object) {
         ((void (*)(id, SEL))objc_msgSend)((id)object, npa_sel("release"));
     }
+}
+
+static NPAPrefs npa_read_preferences(void)
+{
+    NPAPrefs prefs;
+    prefs.debanding = npa_int_preference(NPA_PREF_DEBAND) != 0;
+    prefs.kernel = npa_scale_kernel_preference();
+    prefs.kernel_up = npa_scale_kernel_up_preference();
+    prefs.antiring_down = npa_int_preference(NPA_PREF_ANTIRING) != 0;
+    prefs.antiring_up = npa_int_preference(NPA_PREF_ANTIRING_UP) != 0;
+    prefs.antialiasing = npa_int_preference(NPA_PREF_ANTIALIASING);
+    prefs.edr = npa_edr_available();
+    return prefs;
+}
+
+static int npa_prefs_equal(const NPAPrefs *a, const NPAPrefs *b)
+{
+    return a->debanding == b->debanding
+        && a->kernel == b->kernel
+        && a->kernel_up == b->kernel_up
+        && a->antiring_down == b->antiring_down
+        && a->antiring_up == b->antiring_up
+        && a->antialiasing == b->antialiasing
+        && a->edr == b->edr;
 }
 
 static void npa_prepass_reset(NPAPrepass *state)
@@ -1033,6 +2050,200 @@ static void npa_prepass_reset(NPAPrepass *state)
     state->plane_count = 0;
 }
 
+static void npa_prepass_release(NPAPrepass *state)
+{
+    npa_prepass_reset(state);
+    npa_release(state->library);
+    state->library = NULL;
+    state->renderer = NULL;
+    state->active = 0;
+    state->frame = 0;
+}
+
+static void npa_pipe_release_override(NPAPipelineState *state)
+{
+    npa_release(state->override_library);
+    npa_release(state->override_pipeline);
+    state->override_library = NULL;
+    state->override_pipeline = NULL;
+    state->override_attempted = 0;
+    state->override_ok = 0;
+}
+
+static void npa_pipe_reset(NPAPipelineState *state)
+{
+    npa_pipe_release_override(state);
+    npa_release(state->host_compiled_library);
+    memset(state, 0, sizeof(*state));
+}
+
+/* Non-blocking purge safe to call from main-queue notifications and view
+ * dealloc: avoids AB-BA deadlock with IOSDisplayLink holding npa_prepass_mutex. */
+static void npa_request_cache_purge(void *only_if_renderer)
+{
+    if (pthread_mutex_trylock(&npa_prepass_mutex) == 0) {
+        if (!only_if_renderer || npa_prepass.renderer == only_if_renderer) {
+            npa_prepass_release(&npa_prepass);
+        }
+        if (!only_if_renderer) {
+            npa_pipe_release_override(&npa_pipe_state);
+        } else if (npa_pipe_state.renderer == only_if_renderer) {
+            npa_pipe_reset(&npa_pipe_state);
+        }
+        pthread_mutex_unlock(&npa_prepass_mutex);
+        return;
+    }
+    if (!only_if_renderer) {
+        atomic_store_explicit(&npa_purge_pending, 2, memory_order_release);
+        return;
+    }
+    uintptr_t prev = atomic_exchange_explicit(
+        &npa_purge_renderer, (uintptr_t)only_if_renderer, memory_order_acq_rel
+    );
+    if (prev && prev != (uintptr_t)only_if_renderer) {
+        atomic_store_explicit(&npa_purge_pending, 2, memory_order_release);
+    } else {
+        int expected = 0;
+        atomic_compare_exchange_strong_explicit(
+            &npa_purge_pending, &expected, 1, memory_order_acq_rel, memory_order_relaxed
+        );
+    }
+}
+
+static void npa_drain_pending_purge_locked(void)
+{
+    int mode = atomic_exchange_explicit(&npa_purge_pending, 0, memory_order_acq_rel);
+    if (mode == 2) {
+        atomic_store_explicit(&npa_purge_renderer, 0, memory_order_release);
+        npa_prepass_release(&npa_prepass);
+        npa_pipe_release_override(&npa_pipe_state);
+    } else if (mode == 1) {
+        void *target = (void *)atomic_exchange_explicit(&npa_purge_renderer, 0, memory_order_acq_rel);
+        if (target && npa_prepass.renderer == target) {
+            npa_prepass_release(&npa_prepass);
+        }
+        if (target && npa_pipe_state.renderer == target) {
+            npa_pipe_reset(&npa_pipe_state);
+        }
+    }
+}
+
+static void npa_unlock_recheck_purge(void)
+{
+    pthread_mutex_unlock(&npa_prepass_mutex);
+    if (atomic_load_explicit(&npa_purge_pending, memory_order_acquire) != 0
+        && pthread_mutex_trylock(&npa_prepass_mutex) == 0) {
+        npa_drain_pending_purge_locked();
+        pthread_mutex_unlock(&npa_prepass_mutex);
+    }
+}
+
+static void npa_obs_defaults_changed(id self, SEL _cmd, id note)
+{
+    (void)self; (void)_cmd; (void)note;
+    atomic_fetch_add_explicit(&npa_prefs_gen, 1, memory_order_release);
+}
+
+static void npa_obs_cache_purge(id self, SEL _cmd, id note)
+{
+    (void)self; (void)_cmd; (void)note;
+    npa_request_cache_purge(NULL);
+}
+
+static void npa_sentinel_dealloc(id self, SEL _cmd)
+{
+    (void)_cmd;
+    Ivar iv = class_getInstanceVariable(object_getClass(self), "_renderer");
+    void *renderer = iv ? *(void **)((char *)self + ivar_getOffset(iv)) : NULL;
+    if (renderer) {
+        npa_request_cache_purge(renderer);
+    }
+    struct objc_super sup = { self, objc_getClass("NSObject") };
+    ((void (*)(struct objc_super *, SEL))objc_msgSendSuper)(&sup, npa_sel("dealloc"));
+}
+
+static void npa_register_observers(void)
+{
+    void *pool = objc_autoreleasePoolPush();
+    Class ns_object = objc_getClass("NSObject");
+    Class obs_cls = objc_getClass("NPAPPHDRObserver");
+    if (!obs_cls && ns_object) {
+        obs_cls = objc_allocateClassPair(ns_object, "NPAPPHDRObserver", 0);
+        if (obs_cls) {
+            class_addMethod(obs_cls, npa_sel("onDefaultsChanged:"), (IMP)npa_obs_defaults_changed, "v@:@");
+            class_addMethod(obs_cls, npa_sel("onCachePurge:"), (IMP)npa_obs_cache_purge, "v@:@");
+            objc_registerClassPair(obs_cls);
+        }
+    }
+    Class sent_cls = objc_getClass("NPAPPHDRViewSentinel");
+    if (!sent_cls && ns_object) {
+        sent_cls = objc_allocateClassPair(ns_object, "NPAPPHDRViewSentinel", 0);
+        if (sent_cls) {
+            class_addIvar(sent_cls, "_renderer", sizeof(void *), 3, "^v");
+            class_addMethod(sent_cls, npa_sel("dealloc"), (IMP)npa_sentinel_dealloc, "v@:");
+            objc_registerClassPair(sent_cls);
+        }
+    }
+    npa_sentinel_class = sent_cls;
+    if (obs_cls) {
+        id obs = npa_msg_id(npa_msg_id((id)obs_cls, "alloc"), "init");
+        id center = ((id (*)(id, SEL))objc_msgSend)(
+            (id)objc_getClass("NSNotificationCenter"), npa_sel("defaultCenter")
+        );
+        if (obs && center) {
+            npa_observer_instance = obs;
+            ((void (*)(id, SEL, id, SEL, id, id))objc_msgSend)(
+                center, npa_sel("addObserver:selector:name:object:"),
+                obs, npa_sel("onDefaultsChanged:"),
+                npa_nsstring("NSUserDefaultsDidChangeNotification"), NULL
+            );
+            ((void (*)(id, SEL, id, SEL, id, id))objc_msgSend)(
+                center, npa_sel("addObserver:selector:name:object:"),
+                obs, npa_sel("onCachePurge:"),
+                npa_nsstring("UIApplicationDidEnterBackgroundNotification"), NULL
+            );
+            ((void (*)(id, SEL, id, SEL, id, id))objc_msgSend)(
+                center, npa_sel("addObserver:selector:name:object:"),
+                obs, npa_sel("onCachePurge:"),
+                npa_nsstring("UIApplicationDidReceiveMemoryWarningNotification"), NULL
+            );
+        } else {
+            npa_release(obs);
+        }
+    }
+    objc_autoreleasePoolPop(pool);
+}
+
+static void npa_ensure_observers(void)
+{
+    pthread_once(&npa_observer_once, npa_register_observers);
+}
+
+static void npa_attach_view_sentinel(id view, void *renderer)
+{
+    if (!view || !renderer || !npa_sentinel_class) {
+        return;
+    }
+    id existing = objc_getAssociatedObject(view, &npa_sentinel_key);
+    if (existing) {
+        Ivar iv = class_getInstanceVariable(object_getClass(existing), "_renderer");
+        if (iv) {
+            *(void **)((char *)existing + ivar_getOffset(iv)) = renderer;
+        }
+        return;
+    }
+    id sentinel = npa_msg_id(npa_msg_id((id)npa_sentinel_class, "alloc"), "init");
+    if (!sentinel) {
+        return;
+    }
+    Ivar iv = class_getInstanceVariable(object_getClass(sentinel), "_renderer");
+    if (iv) {
+        *(void **)((char *)sentinel + ivar_getOffset(iv)) = renderer;
+    }
+    objc_setAssociatedObject(view, &npa_sentinel_key, sentinel, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    npa_release(sentinel);
+}
+
 /* Preferences are baked when the host compiles its library, not per frame.
  * Retaining this one library also prevents pointer reuse from hitting the
  * cache after the host rebuilds it. A host-only library needs no pre-pass. */
@@ -1048,12 +2259,11 @@ static int npa_prepass_active_for(void *renderer, void *owner)
     state->library = library ? npa_msg_id(library, "retain") : NULL;
     state->frame = 0;
     state->active = 0;
+    if (!library) return 0;
     const char *names[] = {"npaHorizontal", "npaDeband"};
     for (int stage = 0; stage < 2; stage++) {
         id function = ((id (*)(id, SEL, id))objc_msgSend)(
-            library, npa_sel("newFunctionWithName:"),
-            ((id (*)(id, SEL, const char *))objc_msgSend)(
-                (id)objc_getClass("NSString"), npa_sel("stringWithUTF8String:"), names[stage]));
+            library, npa_sel("newFunctionWithName:"), npa_nsstring(names[stage]));
         if (function) state->active |= 1 << stage;
         npa_release(function);
     }
@@ -1098,31 +2308,24 @@ static void (*const npa_locked_guard_vtable[11])(void *) = {
 };
 static void (*const *const npa_locked_guard)(void *) = npa_locked_guard_vtable;
 
-/* 1 = retained processing snapshot, -1 = host-only library, 0 = error. */
-static int npa_draw_snapshot(void *renderer, NPADrawSnapshot *snapshot)
+static void npa_snapshot_populate(void *renderer, NPADrawSnapshot *snapshot,
+                                  void *mutex, id override_lib, id override_pipe,
+                                  int norm_pixfmt, int pixfmt_value)
 {
-    void *mutex = *(void **)((char *)renderer + 0x270);
-    if (!mutex) {
-        npa_hdr_log("draw snapshot has no host mutex", -1);
-        return 0;
+    memcpy(snapshot->words, renderer, sizeof(snapshot->words));
+    snapshot->mutex = mutex;
+    *(const void **)((char *)snapshot->words + NPA_RENDERER_MUTEX) = &npa_locked_guard;
+    if (override_lib && override_pipe) {
+        *(id *)((char *)snapshot->words + NPA_RENDERER_LIBRARY) = override_lib;
+        *(id *)((char *)snapshot->words + NPA_RENDERER_PIPELINE) = override_pipe;
     }
-    npa_host_mutex_call(mutex, 0); /* core::RefCount::retain */
-    npa_host_mutex_call(mutex, 7); /* lock, vtable +0x38 */
-    const int active = npa_prepass_active(renderer);
-    if (active) {
-        memcpy(snapshot->words, renderer, sizeof(snapshot->words));
-        snapshot->mutex = mutex;
-        *(const void **)((char *)snapshot->words + 0x270) = &npa_locked_guard;
-        for (unsigned index = 0; index < 14; index++) {
-            id object = *(id *)((char *)snapshot->words + npa_draw_objects[index]);
-            snapshot->held[index] = npa_msg_id(object, "retain");
-        }
+    if (norm_pixfmt) {
+        *(int32_t *)((char *)snapshot->words + NPA_RENDERER_PIXEL_FORMAT) = pixfmt_value;
     }
-    if (!active) {
-        npa_host_mutex_call(mutex, 10); /* unlock, vtable +0x50 */
-        npa_host_mutex_call(mutex, 1);
+    for (unsigned index = 0; index < 14; index++) {
+        id object = *(id *)((char *)snapshot->words + npa_draw_objects[index]);
+        snapshot->held[index] = object ? npa_msg_id(object, "retain") : NULL;
     }
-    return active ? 1 : -1;
 }
 
 static void npa_draw_snapshot_release(NPADrawSnapshot *snapshot)
@@ -1130,6 +2333,129 @@ static void npa_draw_snapshot_release(NPADrawSnapshot *snapshot)
     for (unsigned index = 0; index < 14; index++) npa_release(snapshot->held[index]);
     npa_host_mutex_call(snapshot->mutex, 10);
     npa_host_mutex_call(snapshot->mutex, 1);
+}
+
+static int npa_override_compile(NPAPipelineState *state, void *renderer_copy,
+                                id device, NPAOriginalShaderSourceFn orig_shader,
+                                int transfer, int hdr, int effective_mode,
+                                int deint_flag, const NPAPrefs *prefs)
+{
+    npa_pipe_release_override(state);
+    state->override_attempted = 1;
+    state->override_ok = 0;
+    state->override_transfer = transfer;
+    state->override_hdr = (prefs->edr && hdr) ? 1 : 0;
+    state->override_mode = effective_mode;
+    state->override_deint = deint_flag;
+    state->override_prefs = *prefs;
+
+    if (!orig_shader || !device) {
+        return 0;
+    }
+    void *pool = objc_autoreleasePoolPush();
+    id raw_source = orig_shader(renderer_copy, effective_mode, deint_flag);
+    const char *utf8 = raw_source
+        ? ((const char *(*)(id, SEL))objc_msgSend)(raw_source, npa_sel("UTF8String"))
+        : NULL;
+    if (!utf8) {
+        npa_hdr_log("override shader source unavailable", effective_mode);
+        objc_autoreleasePoolPop(pool);
+        return 0;
+    }
+
+    char *rewritten = NULL;
+    int eff_hdr = 0;
+    if (!prefs->edr && prefs->kernel == 0 && prefs->kernel_up == 0 && !prefs->debanding) {
+        rewritten = strdup(utf8);
+        eff_hdr = 0;
+    } else {
+        rewritten = npa_rewrite_shader(utf8, transfer, hdr, prefs->edr,
+                                       prefs->kernel, prefs->kernel_up,
+                                       prefs->antiring_down, prefs->antiring_up,
+                                       prefs->antialiasing, prefs->debanding);
+        if (rewritten) {
+            eff_hdr = prefs->edr ? hdr : 0;
+        } else {
+            npa_hdr_log("override rewrite failed; falling back to host shader", transfer);
+            rewritten = strdup(utf8);
+            eff_hdr = prefs->edr ? -1 : 0;
+        }
+    }
+    if (!rewritten) {
+        objc_autoreleasePoolPop(pool);
+        return 0;
+    }
+    id msl = ((id (*)(id, SEL, const void *, unsigned long, unsigned long))objc_msgSend)(
+        (id)objc_getClass("NSMutableString"),
+        npa_sel("stringWithBytes:length:encoding:"),
+        rewritten, (unsigned long)strlen(rewritten), NPA_UTF8_ENCODING
+    );
+    free(rewritten);
+    if (!msl) {
+        objc_autoreleasePoolPop(pool);
+        return 0;
+    }
+
+    id options = npa_msg_id(npa_msg_id((id)objc_getClass("MTLCompileOptions"), "alloc"), "init");
+    if (options) {
+        ((void (*)(id, SEL, BOOL))objc_msgSend)(options, npa_sel("setFastMathEnabled:"), YES);
+    }
+    id error = NULL;
+    id lib = ((id (*)(id, SEL, id, id, void **))objc_msgSend)(
+        device, npa_sel("newLibraryWithSource:options:error:"), msl, options, (void **)&error
+    );
+    npa_release(options);
+    if (!lib) {
+        npa_hdr_log("override Metal library compilation failed", effective_mode);
+        objc_autoreleasePoolPop(pool);
+        return 0;
+    }
+
+    id vfn = ((id (*)(id, SEL, id))objc_msgSend)(
+        lib, npa_sel("newFunctionWithName:"), npa_nsstring("vertexPassthrough")
+    );
+    id ffn = ((id (*)(id, SEL, id))objc_msgSend)(
+        lib, npa_sel("newFunctionWithName:"), npa_nsstring("fragmentShader")
+    );
+    id desc = npa_msg_id(npa_msg_id((id)objc_getClass("MTLRenderPipelineDescriptor"), "alloc"), "init");
+    if (!vfn || !ffn || !desc) {
+        npa_hdr_log("override pipeline descriptor setup failed", effective_mode);
+        npa_release(vfn);
+        npa_release(ffn);
+        npa_release(desc);
+        npa_release(lib);
+        objc_autoreleasePoolPop(pool);
+        return 0;
+    }
+    ((void (*)(id, SEL, id))objc_msgSend)(desc, npa_sel("setVertexFunction:"), vfn);
+    ((void (*)(id, SEL, id))objc_msgSend)(desc, npa_sel("setFragmentFunction:"), ffn);
+    ((void (*)(id, SEL, unsigned long))objc_msgSend)(desc, npa_sel("setSampleCount:"), 1UL);
+    id att = ((id (*)(id, SEL, unsigned long))objc_msgSend)(
+        npa_msg_id(desc, "colorAttachments"), npa_sel("objectAtIndexedSubscript:"), 0UL
+    );
+    if (att) {
+        ((void (*)(id, SEL, unsigned long))objc_msgSend)(att, npa_sel("setPixelFormat:"), NPA_MTL_RGBA16_FLOAT);
+    }
+    error = NULL;
+    id pipe = ((id (*)(id, SEL, id, void **))objc_msgSend)(
+        device, npa_sel("newRenderPipelineStateWithDescriptor:error:"), desc, (void **)&error
+    );
+    npa_release(vfn);
+    npa_release(ffn);
+    npa_release(desc);
+    if (!pipe) {
+        npa_hdr_log("override pipeline compilation failed", effective_mode);
+        npa_release(lib);
+        objc_autoreleasePoolPop(pool);
+        return 0;
+    }
+
+    state->override_library = lib;
+    state->override_pipeline = pipe;
+    state->override_hdr = eff_hdr;
+    state->override_ok = 1;
+    objc_autoreleasePoolPop(pool);
+    return 1;
 }
 
 /* One pipeline per pixel format: the attachment format is part of the pipeline
@@ -1443,46 +2769,213 @@ static id npa_prepass_run(void *renderer, void *owner)
     return command_buffer;
 }
 
-/* Draw wrapper. The separable variant needs its horizontal pass to land in the
- * intermediate before the host draw samples it, so the wrapper runs the
- * pre-pass and then hands off to the original draw. Everything else goes
- * straight to the original, which keeps the non-separable path byte-identical
- * to a build without this hook. */
+/* Draw wrapper. Runs optional hot-recompile, snapshot pixel-format
+ * normalization, late view/layer recovery, and separable/deband pre-pass
+ * without mutating the real renderer's library/pipeline/+0x1C0 slots. */
 NPA_EXPORT __attribute__((noinline)) void npa_renderer_pp_hdr_draw(void *renderer)
 {
-    NPAOriginalDrawFn draw = (NPAOriginalDrawFn)npa_call_original_shader_source(
-        __builtin_return_address(0)
-    );
-    if (!draw) {
+    uintptr_t base = 0;
+    size_t bind_index = 0;
+    if (!npa_find_caller_binding(__builtin_return_address(0), &base, &bind_index)) {
         return;
     }
-    if (!renderer) { draw(renderer); return; }
-    pthread_mutex_lock(&npa_prepass_mutex);
-    NPADrawSnapshot snapshot = {0};
-    const int captured = npa_draw_snapshot(renderer, &snapshot);
-    if (captured < 0) {
+    NPAOriginalDrawFn draw = (NPAOriginalDrawFn)(base + renderer_bindings[bind_index].original);
+    NPAOriginalShaderSourceFn orig_shader = npa_host_shader_source_for_binding(base, bind_index);
+    if (!renderer) {
         draw(renderer);
-    } else if (captured > 0) {
-        id submitted = npa_prepass_run(snapshot.words, renderer);
-        if (submitted) {
-            npa_msg_id(submitted, "retain");
-            draw(snapshot.words);
-            /* nextDrawable can return nil, bypassing the host's usual GPU
-             * wait. Keep software uploads locked until our source reads end. */
-            unsigned long status = ((unsigned long (*)(id, SEL))objc_msgSend)(submitted, npa_sel("status"));
-            if (status < 4) {
-                npa_hdr_log("host draw returned before pre-pass completion; waiting", -1);
-                ((void (*)(id, SEL))objc_msgSend)(submitted, npa_sel("waitUntilCompleted"));
-                status = ((unsigned long (*)(id, SEL))objc_msgSend)(submitted, npa_sel("status"));
+        return;
+    }
+    npa_ensure_observers();
+
+    id dl_to_notify = NULL;
+    pthread_mutex_lock(&npa_prepass_mutex);
+    void *mutex = *(void **)((char *)renderer + NPA_RENDERER_MUTEX);
+    if (!mutex) {
+        npa_hdr_log("draw snapshot has no host mutex", -1);
+        npa_drain_pending_purge_locked();
+        npa_unlock_recheck_purge();
+        return;
+    }
+
+    npa_host_mutex_call(mutex, 0); /* core::RefCount::retain */
+    npa_host_mutex_call(mutex, 7); /* lock, vtable +0x38 */
+
+    id view = *(id *)((char *)renderer + NPA_RENDERER_VIEW);
+    id device = *(id *)((char *)renderer + NPA_RENDERER_DEVICE);
+    id host_lib = *(id *)((char *)renderer + NPA_RENDERER_LIBRARY);
+    id host_pipe = *(id *)((char *)renderer + NPA_RENDERER_PIPELINE);
+    id vb = *(id *)((char *)renderer + NPA_RENDERER_VERTEX_BUFFER);
+    int raw_pixfmt = *(int32_t *)((char *)renderer + NPA_RENDERER_PIXEL_FORMAT);
+    int transfer = *(int32_t *)((char *)renderer + NPA_RENDERER_TRANSFER);
+    int hdr = (transfer == NPA_TRANSFER_PQ || transfer == NPA_TRANSFER_HLG);
+
+    if (view) {
+        npa_attach_view_sentinel(view, renderer);
+    }
+    if (view && device && !vb) {
+        *(uint8_t *)((char *)renderer + NPA_RENDERER_NEEDS_GEOM_REBUILD) = 1;
+        id dl = *(id *)((char *)renderer + NPA_RENDERER_DISPLAY_LINK);
+        SEL sel_size = npa_sel("performOnSize");
+        if (dl && class_respondsToSelector(object_getClass(dl), sel_size)) {
+            dl_to_notify = npa_msg_id(dl, "retain");
+        }
+    }
+
+    NPAPipelineState *ps = &npa_pipe_state;
+    if (ps->renderer != renderer) {
+        npa_pipe_reset(ps);
+        ps->renderer = renderer;
+    }
+
+    uint64_t cur_gen = atomic_load_explicit(&npa_prefs_gen, memory_order_acquire);
+    if (!ps->prefs_cached || ps->prefs_gen != cur_gen) {
+        ps->prefs = npa_read_preferences();
+        ps->prefs_gen = cur_gen;
+        ps->prefs_cached = 1;
+    }
+    NPAPrefs prefs = ps->prefs;
+
+    int eff_mode = npa_effective_shader_mode(
+        raw_pixfmt,
+        *(id *)((char *)renderer + NPA_RENDERER_TEXTURE_CBCR) ? 23 : 0
+    );
+    if (!ps->host_shader_seen && host_lib) {
+        /* Compatibility guard for unit probes that construct a renderer
+         * fixture with a pre-compiled library and never call shader_source.
+         * Value 2 freezes the baseline without requiring host_pipe. */
+        id retained_lib = npa_msg_id(host_lib, "retain");
+        npa_release(ps->host_compiled_library);
+        ps->host_compiled_library = retained_lib;
+        ps->host_shader_seen = 2;
+        ps->host_compiled_valid = 1;
+        ps->host_compiled_transfer = transfer;
+        ps->host_compiled_hdr = prefs.edr ? hdr : 0;
+        ps->host_compiled_mode = eff_mode;
+        ps->host_compiled_deint = 0;
+        ps->host_compiled_prefs = prefs;
+        ps->pending_host_compile = 0;
+    }
+    int baseline_only = (ps->host_shader_seen == 2);
+    if (ps->pending_host_compile && host_lib && host_lib != ps->host_before_library) {
+        id retained_lib = npa_msg_id(host_lib, "retain");
+        npa_release(ps->host_compiled_library);
+        ps->host_compiled_library = retained_lib;
+        ps->pending_host_compile = 0;
+    }
+
+    int deint_flag = ps->host_compiled_deint;
+    int host_matches = host_lib != NULL
+        && (baseline_only || (host_pipe != NULL && !ps->pending_host_compile))
+        && host_lib == ps->host_compiled_library
+        && ps->host_compiled_transfer == transfer
+        && ps->host_compiled_mode == eff_mode
+        && npa_prefs_equal(&ps->host_compiled_prefs, &prefs);
+
+    id use_lib = host_lib;
+    id use_pipe = host_pipe;
+    int using_override = 0;
+    int target_hdr = prefs.edr ? ps->host_compiled_hdr : 0;
+
+    if (host_matches) {
+        if (ps->override_library || ps->override_pipeline || ps->override_attempted) {
+            npa_pipe_release_override(ps);
+        }
+    } else if (device && raw_pixfmt >= 0) {
+        int override_matches = ps->override_attempted
+            && ps->override_transfer == transfer
+            && ps->override_mode == eff_mode
+            && ps->override_deint == deint_flag
+            && npa_prefs_equal(&ps->override_prefs, &prefs);
+        if (!override_matches) {
+            uint64_t copy_words[0x280 / sizeof(uint64_t)];
+            memcpy(copy_words, renderer, sizeof(copy_words));
+            npa_override_compile(ps, copy_words, device, orig_shader,
+                                 transfer, hdr, eff_mode, deint_flag, &prefs);
+        }
+        if (ps->override_ok && ps->override_library && ps->override_pipeline) {
+            use_lib = ps->override_library;
+            use_pipe = ps->override_pipeline;
+            using_override = 1;
+            target_hdr = ps->override_hdr;
+        }
+    }
+
+    if (view && (!baseline_only || using_override)) {
+        int desired_hdr = prefs.edr ? target_hdr : (ps->applied_valid && ps->applied_hdr >= 0 ? -1 : target_hdr);
+        if (prefs.edr || (ps->applied_valid && ps->applied_hdr >= 0)) {
+            if (!ps->applied_valid || ps->applied_view != view
+                || ps->applied_transfer != transfer || ps->applied_hdr != desired_hdr) {
+                npa_configure_layer_async(renderer, transfer, desired_hdr);
+                ps->applied_valid = 1;
+                ps->applied_view = view;
+                ps->applied_transfer = transfer;
+                ps->applied_hdr = desired_hdr;
             }
-            if (status == 5) npa_hdr_log("pre-pass GPU execution failed", (int)status);
-            npa_release(submitted);
+        }
+    }
+
+    int norm_pixfmt = (raw_pixfmt != 0 && raw_pixfmt != 23 && raw_pixfmt != 172);
+    int norm_value = *(id *)((char *)renderer + NPA_RENDERER_TEXTURE_CBCR) ? 172 : 0;
+
+    if (!use_lib || (!baseline_only && !use_pipe)) {
+        npa_host_mutex_call(mutex, 10);
+        npa_host_mutex_call(mutex, 1);
+        npa_drain_pending_purge_locked();
+        npa_unlock_recheck_purge();
+        if (dl_to_notify) {
+            ((void (*)(id, SEL))objc_msgSend)(dl_to_notify, npa_sel("performOnSize"));
+            npa_release(dl_to_notify);
+        }
+        return;
+    }
+
+    uint64_t probe_words[0x280 / sizeof(uint64_t)];
+    void *active_probe = renderer;
+    if (using_override) {
+        memcpy(probe_words, renderer, sizeof(probe_words));
+        *(id *)((char *)probe_words + NPA_RENDERER_LIBRARY) = use_lib;
+        active_probe = probe_words;
+    }
+    const int active = npa_prepass_active_for(active_probe, renderer);
+
+    if (active || using_override || norm_pixfmt) {
+        NPADrawSnapshot snapshot = {0};
+        npa_snapshot_populate(renderer, &snapshot, mutex,
+                              using_override ? use_lib : NULL,
+                              using_override ? use_pipe : NULL,
+                              norm_pixfmt, norm_value);
+        if (active) {
+            id submitted = npa_prepass_run(snapshot.words, renderer);
+            if (submitted) {
+                npa_msg_id(submitted, "retain");
+                draw(snapshot.words);
+                unsigned long status = ((unsigned long (*)(id, SEL))objc_msgSend)(submitted, npa_sel("status"));
+                if (status < 4) {
+                    npa_hdr_log("host draw returned before pre-pass completion; waiting", -1);
+                    ((void (*)(id, SEL))objc_msgSend)(submitted, npa_sel("waitUntilCompleted"));
+                    status = ((unsigned long (*)(id, SEL))objc_msgSend)(submitted, npa_sel("status"));
+                }
+                if (status == 5) npa_hdr_log("pre-pass GPU execution failed", (int)status);
+                npa_release(submitted);
+            } else {
+                npa_hdr_log("pre-pass failed; frame skipped", -1);
+            }
         } else {
-            npa_hdr_log("pre-pass failed; frame skipped", -1);
+            draw(snapshot.words);
         }
         npa_draw_snapshot_release(&snapshot);
+    } else {
+        npa_host_mutex_call(mutex, 10);
+        npa_host_mutex_call(mutex, 1);
+        draw(renderer);
     }
-    pthread_mutex_unlock(&npa_prepass_mutex);
+
+    npa_drain_pending_purge_locked();
+    npa_unlock_recheck_purge();
+    if (dl_to_notify) {
+        ((void (*)(id, SEL))objc_msgSend)(dl_to_notify, npa_sel("performOnSize"));
+        npa_release(dl_to_notify);
+    }
 }
 
 NPA_EXPORT __attribute__((noinline)) id npa_renderer_pp_hdr_shader_source(
@@ -1496,66 +2989,298 @@ NPA_EXPORT __attribute__((noinline)) id npa_renderer_pp_hdr_shader_source(
     if (!original) {
         return NULL;
     }
-    id source = original(renderer, mode, flag);
-    if (!source || !renderer) {
+    if (!renderer) {
+        return original(renderer, mode, flag);
+    }
+    npa_ensure_observers();
+
+    int raw_pixfmt = *(int32_t *)((char *)renderer + NPA_RENDERER_PIXEL_FORMAT);
+    int effective_mode = npa_effective_shader_mode(raw_pixfmt, mode);
+    id before_lib = *(id *)((char *)renderer + NPA_RENDERER_LIBRARY);
+    id source = original(renderer, effective_mode, flag);
+    if (!source) {
         return source;
     }
 
-    /* The scaling kernel is independent of the EDR fix: it is a sampling
-     * choice, so it applies whether or not the layer can go extended-range. */
-    const int debanding = npa_int_preference(NPA_PREF_DEBAND) != 0;
-    const int kernel = npa_scale_kernel_preference();
-    const int kernel_up = npa_scale_kernel_up_preference();
-    const int antiring_down = npa_int_preference(NPA_PREF_ANTIRING) != 0;
-    const int antiring_up = npa_int_preference(NPA_PREF_ANTIRING_UP) != 0;
-    /* npa_st_cap folds anything outside the three settings to Skip, so the raw
-     * value is passed through and the log shows what was actually stored. */
-    const int antialiasing = npa_int_preference(NPA_PREF_ANTIALIASING);
-    const int edr = npa_edr_available();
-    if (!edr && kernel == 0 && kernel_up == 0 && !debanding) {
-        /* Nothing to change: without CAEDRMetadata the layer stays SDR and the
-         * host's tone-mapped shader is what that layer expects. */
-        return source;
-    }
-
+    uint64_t cur_gen = atomic_load_explicit(&npa_prefs_gen, memory_order_acquire);
+    NPAPrefs prefs = npa_read_preferences();
     int transfer = *(int32_t *)((char *)renderer + NPA_RENDERER_TRANSFER);
     int hdr = transfer == NPA_TRANSFER_PQ || transfer == NPA_TRANSFER_HLG;
-    const char *utf8 = ((const char *(*)(id, SEL))objc_msgSend)(
-        source, npa_sel("UTF8String")
-    );
-    if (!utf8) {
-        npa_hdr_log("shader source is not a UTF-8 string", -1);
-        return source;
+
+    id result = source;
+    int compiled_valid = 1;
+    int layer_hdr = prefs.edr ? hdr : 0;
+    int should_config_layer = 0;
+
+    if (prefs.edr || prefs.kernel != 0 || prefs.kernel_up != 0 || prefs.debanding) {
+        const char *utf8 = ((const char *(*)(id, SEL))objc_msgSend)(
+            source, npa_sel("UTF8String")
+        );
+        if (!utf8) {
+            npa_hdr_log("shader source is not a UTF-8 string", -1);
+            compiled_valid = 0;
+            if (prefs.edr) {
+                layer_hdr = -1;
+                should_config_layer = 1;
+            }
+        } else {
+            npa_hdr_log_kernel(prefs.kernel, prefs.kernel_up, prefs.antiring_down,
+                               prefs.antiring_up, prefs.antialiasing, transfer, hdr, prefs.edr);
+            fprintf(stderr, "[npa-pp-hdr] debanding=%d\n", prefs.debanding);
+            char *rewritten = npa_rewrite_shader(utf8, transfer, hdr, prefs.edr,
+                                                 prefs.kernel, prefs.kernel_up,
+                                                 prefs.antiring_down, prefs.antiring_up,
+                                                 prefs.antialiasing, prefs.debanding);
+            if (!rewritten) {
+                npa_hdr_log("shader was not rewritten; keeping the host shader", transfer);
+                compiled_valid = 0;
+                if (prefs.edr) {
+                    layer_hdr = -1;
+                    should_config_layer = 1;
+                }
+            } else {
+                id allocated = ((id (*)(id, SEL, const void *, unsigned long, unsigned long))objc_msgSend)(
+                    (id)objc_getClass("NSMutableString"),
+                    npa_sel("stringWithBytes:length:encoding:"),
+                    rewritten,
+                    (unsigned long)strlen(rewritten),
+                    NPA_UTF8_ENCODING
+                );
+                free(rewritten);
+                if (!allocated) {
+                    npa_hdr_log("rewritten shader string allocation failed", -1);
+                    compiled_valid = 0;
+                    if (prefs.edr) {
+                        layer_hdr = -1;
+                        should_config_layer = 1;
+                    }
+                } else {
+                    result = allocated;
+                    if (prefs.edr) {
+                        layer_hdr = hdr;
+                        should_config_layer = 1;
+                    }
+                }
+            }
+        }
     }
 
-    npa_hdr_log_kernel(kernel, kernel_up, antiring_down, antiring_up,
-                       antialiasing, transfer, hdr, edr);
-    fprintf(stderr, "[npa-pp-hdr] debanding=%d\n", debanding);
-    char *rewritten = npa_rewrite_shader(utf8, transfer, hdr, edr, kernel,
-                                         kernel_up, antiring_down, antiring_up,
-                                         antialiasing, debanding);
-    if (!rewritten) {
-        npa_hdr_log("shader was not rewritten; keeping the host shader", transfer);
-        if (edr && hdr) {
-            /* An earlier video may have left the layer extended-range. */
-            npa_configure_layer_async(renderer, transfer, -1);
-        }
-        return source;
+    id view = *(id *)((char *)renderer + NPA_RENDERER_VIEW);
+    if (should_config_layer && view) {
+        npa_configure_layer_async(renderer, transfer, layer_hdr);
     }
-    id result = ((id (*)(id, SEL, const void *, unsigned long, unsigned long))objc_msgSend)(
-        (id)objc_getClass("NSMutableString"),
-        npa_sel("stringWithBytes:length:encoding:"),
-        rewritten,
-        (unsigned long)strlen(rewritten),
-        NPA_UTF8_ENCODING
-    );
-    free(rewritten);
-    if (!result) {
-        npa_hdr_log("rewritten shader string allocation failed", -1);
-        return source;
+
+    pthread_mutex_lock(&npa_prepass_mutex);
+    if (view) {
+        npa_attach_view_sentinel(view, renderer);
     }
-    if (edr) {
-        npa_configure_layer_async(renderer, transfer, hdr);
+    NPAPipelineState *ps = &npa_pipe_state;
+    if (ps->renderer != renderer) {
+        npa_pipe_reset(ps);
+        ps->renderer = renderer;
+    } else {
+        npa_pipe_release_override(ps);
     }
+    ps->host_shader_seen = 1;
+    ps->pending_host_compile = 1;
+    ps->host_before_library = before_lib;
+    ps->host_compiled_valid = compiled_valid;
+    ps->host_compiled_transfer = transfer;
+    ps->host_compiled_hdr = layer_hdr;
+    ps->host_compiled_mode = effective_mode;
+    ps->host_compiled_deint = flag;
+    ps->host_compiled_prefs = prefs;
+    ps->prefs = prefs;
+    ps->prefs_gen = cur_gen;
+    ps->prefs_cached = 1;
+    if (should_config_layer && view) {
+        ps->applied_valid = 1;
+        ps->applied_view = view;
+        ps->applied_transfer = transfer;
+        ps->applied_hdr = layer_hdr;
+    }
+    pthread_mutex_unlock(&npa_prepass_mutex);
+
     return result;
+}
+
+/* Software frame texture uploader supporting high-bit planar/biplanar YUV,
+ * full-range promotion, grayscale, packed 4:2:2, and RGB->BT.709 planar16. */
+NPA_EXPORT __attribute__((noinline)) void npa_renderer_pp_hdr_upload_textures(
+    void *renderer,
+    void *frame
+)
+{
+    if (!renderer || !frame) {
+        return;
+    }
+    void *mutex = *(void **)((char *)renderer + NPA_RENDERER_MUTEX);
+    if (!mutex) {
+        npa_hdr_log("upload_textures has no host mutex", -1);
+        return;
+    }
+    npa_host_mutex_call(mutex, 0); /* retain */
+    npa_host_mutex_call(mutex, 7); /* lock */
+
+    uintptr_t *vtable = *(uintptr_t **)frame;
+    NPAFramePlanes *planes = vtable
+        ? ((NPAFramePlanes *(*)(void *))vtable[23])(frame)
+        : NULL;
+    id device = *(id *)((char *)renderer + NPA_RENDERER_DEVICE);
+    if (!planes || !device) {
+        /* Keep +0x1C8 (needsTextureAlloc) set so the next ready frame allocates. */
+        if (planes && vtable) {
+            ((void (*)(void *))vtable[24])(frame);
+        }
+        npa_host_mutex_call(mutex, 10);
+        npa_host_mutex_call(mutex, 1);
+        return;
+    }
+
+    int w = *(int32_t *)((char *)frame + NPA_FRAME_W);
+    int h = *(int32_t *)((char *)frame + NPA_FRAME_H);
+    int pix_fmt = *(int32_t *)((char *)frame + NPA_FRAME_PIX_FMT);
+    int color_range = 0;
+
+    if ((char *)planes == (char *)frame + NPA_FRAME_PLANES_OFFSET) {
+        void *avf = *(void **)((char *)frame + NPA_FRAME_AVFRAME);
+        if (avf) {
+            int av_w = *(int32_t *)((char *)avf + NPA_AVFRAME_W);
+            int av_h = *(int32_t *)((char *)avf + NPA_AVFRAME_H);
+            color_range = *(int32_t *)((char *)avf + NPA_AVFRAME_COLOR_RANGE);
+            if (av_w > 0 && av_h > 0) {
+                if (w > av_w) w = av_w;
+                if (h > av_h) h = av_h;
+                if (w != *(int32_t *)((char *)renderer + NPA_RENDERER_VIDEO_W)
+                    || h != *(int32_t *)((char *)renderer + NPA_RENDERER_VIDEO_H)) {
+                    *(int32_t *)((char *)renderer + NPA_RENDERER_TARGET_W) = w;
+                    *(int32_t *)((char *)renderer + NPA_RENDERER_TARGET_H) = h;
+                    *(int32_t *)((char *)renderer + NPA_RENDERER_VIDEO_W) = w;
+                    *(int32_t *)((char *)renderer + NPA_RENDERER_VIDEO_H) = h;
+                    *(uint8_t *)((char *)renderer + NPA_RENDERER_NEEDS_GEOM_REBUILD) = 1;
+                }
+            }
+        }
+    }
+
+    if (w <= 0 || h <= 0 || w > NPA_MAX_TEX_DIM || h > NPA_MAX_TEX_DIM) {
+        npa_hdr_log("upload_textures received invalid frame dimensions", w);
+        goto unlock;
+    }
+
+    NPASwFormatInfo fmt = npa_classify_sw_format(pix_fmt);
+    int full_range = fmt.force_full || (color_range == NPA_AVCOL_RANGE_JPEG);
+    int force_realloc = *(uint8_t *)((char *)renderer + NPA_RENDERER_NEEDS_TEX_ALLOC) != 0;
+    id *slot_y = (id *)((char *)renderer + NPA_RENDERER_TEXTURE_Y);
+    id *slot_cbcr = (id *)((char *)renderer + NPA_RENDERER_TEXTURE_CBCR);
+    id *slot_cb = (id *)((char *)renderer + NPA_RENDERER_TEXTURE_CB);
+    id *slot_cr = (id *)((char *)renderer + NPA_RENDERER_TEXTURE_CR);
+
+    if (fmt.kind == NPA_SW_KIND_UNSUPPORTED) {
+        static atomic_int npa_logged_sws_fallback;
+        if (!atomic_exchange_explicit(&npa_logged_sws_fallback, 1, memory_order_relaxed)) {
+            npa_hdr_log("falling back to npa_sws_scale -> YUV420P for format", pix_fmt);
+        }
+        int sws_ok = npa_upload_sws_fallback(device, slot_y, slot_cbcr, slot_cb, slot_cr,
+                                             planes, w, h, pix_fmt, force_realloc);
+        if (sws_ok) {
+            *(uint8_t *)((char *)renderer + NPA_RENDERER_NEEDS_TEX_ALLOC) = 0;
+        } else {
+            npa_hdr_log("unsupported software pixel format; skipping upload", pix_fmt);
+        }
+        goto unlock;
+    }
+
+    int ok = 0;
+    int created = 0;
+    if (fmt.kind == NPA_SW_KIND_BIPLANAR) {
+        int dst_16 = (fmt.depth > 8) || full_range;
+        unsigned long fmt_y = dst_16 ? NPA_MTL_R16_UNORM : NPA_MTL_R8_UNORM;
+        unsigned long fmt_c = dst_16 ? NPA_MTL_RG16_UNORM : NPA_MTL_RG8_UNORM;
+        int cw = (w + ((1 << fmt.hsub) - 1)) >> fmt.hsub;
+        int ch = (h + ((1 << fmt.vsub) - 1)) >> fmt.vsub;
+        if (cw < 1) cw = 1;
+        if (ch < 1) ch = 1;
+        id ty = npa_ensure_texture(device, slot_y, &created, fmt_y, w, h, force_realloc);
+        id tc = npa_ensure_texture(device, slot_cbcr, &created, fmt_c, cw, ch, force_realloc);
+        npa_replace_slot(slot_cb, NULL);
+        npa_replace_slot(slot_cr, NULL);
+        if (ty && tc) {
+            ok = npa_upload_single_plane(ty, planes->data[0], planes->linesize[0],
+                                         w, h, fmt.depth, fmt.shift_in, fmt.big_endian,
+                                         full_range, 0, 0, 0, dst_16, 0)
+              && npa_upload_single_plane(tc, planes->data[1], planes->linesize[1],
+                                         cw, ch, fmt.depth, fmt.shift_in, fmt.big_endian,
+                                         full_range, 1, 1, fmt.swap_uv, dst_16, 0);
+        }
+    } else if (fmt.kind == NPA_SW_KIND_PLANAR_YUV) {
+        int dst_16 = (fmt.depth > 8) || full_range;
+        unsigned long mtl_fmt = dst_16 ? NPA_MTL_R16_UNORM : NPA_MTL_R8_UNORM;
+        int cw = (w + ((1 << fmt.hsub) - 1)) >> fmt.hsub;
+        int ch = (h + ((1 << fmt.vsub) - 1)) >> fmt.vsub;
+        if (cw < 1) cw = 1;
+        if (ch < 1) ch = 1;
+        id ty = npa_ensure_texture(device, slot_y, &created, mtl_fmt, w, h, force_realloc);
+        id tu = npa_ensure_texture(device, slot_cb, &created, mtl_fmt, cw, ch, force_realloc);
+        id tv = npa_ensure_texture(device, slot_cr, &created, mtl_fmt, cw, ch, force_realloc);
+        npa_replace_slot(slot_cbcr, NULL);
+        if (ty && tu && tv) {
+            ok = npa_upload_single_plane(ty, planes->data[0], planes->linesize[0],
+                                         w, h, fmt.depth, 0, fmt.big_endian,
+                                         full_range, 0, 0, 0, dst_16, 0)
+              && npa_upload_single_plane(tu, planes->data[1], planes->linesize[1],
+                                         cw, ch, fmt.depth, 0, fmt.big_endian,
+                                         full_range, 1, 0, 0, dst_16, 0)
+              && npa_upload_single_plane(tv, planes->data[2], planes->linesize[2],
+                                         cw, ch, fmt.depth, 0, fmt.big_endian,
+                                         full_range, 1, 0, 0, dst_16, 0);
+        }
+    } else if (fmt.kind == NPA_SW_KIND_GRAY) {
+        int dst_16 = (fmt.depth > 8) || full_range;
+        unsigned long fmt_y = dst_16 ? NPA_MTL_R16_UNORM : NPA_MTL_R8_UNORM;
+        int cu = 0, cv = 0;
+        id ty = npa_ensure_texture(device, slot_y, &created, fmt_y, w, h, force_realloc);
+        id tu = npa_ensure_texture(device, slot_cb, &cu, NPA_MTL_R16_UNORM, 1, 1, force_realloc);
+        id tv = npa_ensure_texture(device, slot_cr, &cv, NPA_MTL_R16_UNORM, 1, 1, force_realloc);
+        npa_replace_slot(slot_cbcr, NULL);
+        if (ty && tu && tv) {
+            uint16_t neutral = 0x8000u;
+            if (cu) npa_tex_replace_rows(tu, 0, 1, 1, &neutral, 2UL);
+            if (cv) npa_tex_replace_rows(tv, 0, 1, 1, &neutral, 2UL);
+            ok = npa_upload_single_plane(ty, planes->data[0], planes->linesize[0],
+                                         w, h, fmt.depth, 0, fmt.big_endian,
+                                         full_range, 0, 0, 0, dst_16, fmt.sample_step);
+        }
+    } else {
+        if (!atomic_exchange_explicit(&npa_logged_non_yuv, 1, memory_order_relaxed)) {
+            npa_hdr_log("converting non-planar YUV/RGB format to 16-bit BT.709 planar YCbCr", pix_fmt);
+        }
+        int cw = fmt.kind == NPA_SW_KIND_PACKED_422 ? ((w + 1) >> 1) : w;
+        id ty = npa_ensure_texture(device, slot_y, &created, NPA_MTL_R16_UNORM, w, h, force_realloc);
+        id tu = npa_ensure_texture(device, slot_cb, &created, NPA_MTL_R16_UNORM, cw, h, force_realloc);
+        id tv = npa_ensure_texture(device, slot_cr, &created, NPA_MTL_R16_UNORM, cw, h, force_realloc);
+        npa_replace_slot(slot_cbcr, NULL);
+        if (ty && tu && tv) {
+            if (fmt.kind == NPA_SW_KIND_PACKED_422) {
+                ok = npa_upload_packed_422(ty, tu, tv, planes, w, h, &fmt, full_range);
+            } else if (fmt.kind == NPA_SW_KIND_PAL8) {
+                ok = npa_upload_pal8_to_planar16(ty, tu, tv, planes, w, h);
+            } else if (fmt.kind == NPA_SW_KIND_AYUV64) {
+                ok = npa_upload_ayuv64_to_planar16(ty, tu, tv, planes, w, h, fmt.big_endian, full_range);
+            } else {
+                ok = npa_upload_rgb_to_planar16(ty, tu, tv, planes, w, h, &fmt);
+            }
+        }
+    }
+
+    if (ok) {
+        *(uint8_t *)((char *)renderer + NPA_RENDERER_NEEDS_TEX_ALLOC) = 0;
+    } else {
+        npa_hdr_log("software texture upload failed", pix_fmt);
+    }
+
+unlock:
+    ((void (*)(void *))vtable[24])(frame);
+    npa_host_mutex_call(mutex, 10);
+    npa_host_mutex_call(mutex, 1);
 }

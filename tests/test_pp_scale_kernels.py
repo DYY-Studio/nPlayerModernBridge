@@ -20,7 +20,7 @@ KERNELS = {
 }
 
 
-@pytest.mark.parametrize("probe", ["pp_scale_render_probe.m", "pp_draw_concurrency_probe.m"])
+@pytest.mark.parametrize("probe", ["pp_scale_render_probe.m", "pp_draw_concurrency_probe.m", "pp_upload_lifecycle_probe.m"])
 def test_scaling_on_metal(tmp_path, probe):
     """Read back the production two-pass output and each generated kernel."""
     generate_header(

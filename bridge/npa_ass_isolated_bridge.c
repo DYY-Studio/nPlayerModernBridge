@@ -45,6 +45,12 @@ static char *copy_string(const char *s)
     if (s && !copy) fail("cannot copy configuration");
     return copy;
 }
+static int str_eq(const char *a, const char *b)
+{
+    if (a == b) return 1;
+    if (!a || !b) return 0;
+    return strcmp(a, b) == 0;
+}
 static Track *find_registered_track(ASS_Track *track)
 {
     pthread_mutex_lock(&registry_mutex);
@@ -89,6 +95,7 @@ static void destroy_library_record(Library *l)
 }
 NPA_EXPORT void npa_ass_library_done(ASS_Library *library)
 {
+    if (!library) return;
     Library *l = (Library *)library;
     pthread_mutex_lock(&l->mutex);
     if (l->renderer) fail("library released with live external renderer");
@@ -99,6 +106,7 @@ NPA_EXPORT void npa_ass_library_done(ASS_Library *library)
 }
 NPA_EXPORT void npa_ass_set_fonts_dir(ASS_Library *library, const char *dir)
 {
+    if (!library) return;
     Library *l = (Library *)library;
     char *s = copy_string(dir);
     pthread_mutex_lock(&l->mutex);
@@ -108,6 +116,7 @@ NPA_EXPORT void npa_ass_set_fonts_dir(ASS_Library *library, const char *dir)
 }
 NPA_EXPORT void npa_ass_set_extract_fonts(ASS_Library *library, int extract)
 {
+    if (!library) return;
     Library *l = (Library *)library;
     pthread_mutex_lock(&l->mutex);
     l->extract = extract;
@@ -116,6 +125,7 @@ NPA_EXPORT void npa_ass_set_extract_fonts(ASS_Library *library, int extract)
 NPA_EXPORT void npa_ass_set_message_cb(ASS_Library *library,
     void (*cb)(int, const char *, va_list, void *), void *data)
 {
+    if (!library) return;
     Library *l = (Library *)library;
     pthread_mutex_lock(&l->mutex);
     l->message_cb = cb;
@@ -124,6 +134,7 @@ NPA_EXPORT void npa_ass_set_message_cb(ASS_Library *library,
 }
 NPA_EXPORT ASS_Renderer *npa_ass_renderer_init(ASS_Library *library)
 {
+    if (!library) return NULL;
     Library *l = (Library *)library;
     pthread_mutex_lock(&l->mutex);
     if (l->renderer) fail("only one external renderer per library is supported");
@@ -136,6 +147,7 @@ NPA_EXPORT ASS_Renderer *npa_ass_renderer_init(ASS_Library *library)
 }
 NPA_EXPORT void npa_ass_renderer_done(ASS_Renderer *renderer)
 {
+    if (!renderer) return;
     Renderer *r = (Renderer *)renderer;
     pthread_mutex_lock(&r->owner->mutex);
     r->owner->renderer = NULL;
@@ -144,6 +156,7 @@ NPA_EXPORT void npa_ass_renderer_done(ASS_Renderer *renderer)
 }
 NPA_EXPORT void npa_ass_set_frame_size(ASS_Renderer *renderer, int w, int h)
 {
+    if (!renderer) return;
     Renderer *r = (Renderer *)renderer;
     pthread_mutex_lock(&r->owner->mutex);
     r->width = w; r->height = h;
@@ -155,18 +168,31 @@ NPA_EXPORT void npa_ass_set_fonts(ASS_Renderer *renderer, const char *font,
     const char *family, int provider, const char *config, int update)
 {
     (void)provider;
+    if (!renderer) return;
     Renderer *r = (Renderer *)renderer;
     char *f = copy_string(font), *a = copy_string(family), *c = copy_string(config);
     pthread_mutex_lock(&r->owner->mutex);
-    free(r->font); free(r->family); free(r->config);
-    r->font = f; r->family = a; r->config = c; r->update = update;
-    r->configured = 1;
-    for (Track *t = r->owner->tracks; t; t = t->next)
-        configure_track(t, r);
+    int changed = !r->configured ||
+                  !str_eq(r->font, f) ||
+                  !str_eq(r->family, a) ||
+                  !str_eq(r->config, c) ||
+                  r->update != update;
+    if (changed) {
+        free(r->font); free(r->family); free(r->config);
+        r->font = f; r->family = a; r->config = c; r->update = update;
+        r->configured = 1;
+    } else {
+        free(f); free(a); free(c);
+    }
+    for (Track *t = r->owner->tracks; t; t = t->next) {
+        if (changed || !t->fonts_loaded)
+            configure_track(t, r);
+    }
     pthread_mutex_unlock(&r->owner->mutex);
 }
 NPA_EXPORT ASS_Track *npa_ass_new_track(ASS_Library *library)
 {
+    if (!library) return NULL;
     Library *l = (Library *)library;
     Track *t = calloc(1, sizeof(*t));
     if (!t) return NULL;
@@ -197,6 +223,7 @@ NPA_EXPORT ASS_Track *npa_ass_new_track(ASS_Library *library)
 NPA_EXPORT ASS_Image *npa_ass_render_frame(ASS_Renderer *renderer,
     ASS_Track *track, long long now, int *change)
 {
+    if (!renderer || !track) return NULL;
     Renderer *r = (Renderer *)renderer;
     pthread_mutex_lock(&r->owner->mutex);
     Track *t = find_owned_track(r->owner, track);
@@ -211,13 +238,14 @@ NPA_EXPORT ASS_Image *npa_ass_render_frame(ASS_Renderer *renderer,
     return images;
 }
 NPA_EXPORT void npa_ass_process_codec_private(ASS_Track *t, const char *data, int size)
-{ Track *record = find_registered_track(t); pthread_mutex_lock(&record->owner->mutex); ass_process_codec_private(t, data, size); pthread_mutex_unlock(&record->owner->mutex); }
+{ if (!t) return; Track *record = find_registered_track(t); pthread_mutex_lock(&record->owner->mutex); ass_process_codec_private(t, data, size); pthread_mutex_unlock(&record->owner->mutex); }
 NPA_EXPORT void npa_ass_process_data(ASS_Track *t, const char *data, int size)
-{ Track *record = find_registered_track(t); pthread_mutex_lock(&record->owner->mutex); ass_process_data(t, data, size); pthread_mutex_unlock(&record->owner->mutex); }
+{ if (!t) return; Track *record = find_registered_track(t); pthread_mutex_lock(&record->owner->mutex); ass_process_data(t, data, size); pthread_mutex_unlock(&record->owner->mutex); }
 NPA_EXPORT void npa_ass_flush_events(ASS_Track *t)
-{ Track *record = find_registered_track(t); pthread_mutex_lock(&record->owner->mutex); ass_flush_events(t); pthread_mutex_unlock(&record->owner->mutex); }
+{ if (!t) return; Track *record = find_registered_track(t); pthread_mutex_lock(&record->owner->mutex); ass_flush_events(t); pthread_mutex_unlock(&record->owner->mutex); }
 NPA_EXPORT void npa_ass_free_track(ASS_Track *track)
 {
+    if (!track) return;
     Track *t = find_registered_track(track);
     Library *owner = t->owner;
     pthread_mutex_lock(&owner->mutex);

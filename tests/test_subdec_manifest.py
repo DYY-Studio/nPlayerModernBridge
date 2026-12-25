@@ -29,7 +29,7 @@ MANIFEST = load_manifest(ROOT / "manifests/nplayer-3.13.0.json")
 
 SUBDEC_FACE = {
     "npa_subdec_avcodec_alloc_context3": {
-        0x100A03BE8, 0x100A03CF8, 0x100A03D68, 0x100AB4740,
+        0x100A03D68, 0x100AB4740,
     },
     "npa_subdec_avcodec_free_context": {
         0x100A03B28, 0x100A03E38, 0x100AB4884,
@@ -67,10 +67,10 @@ class SubdecodeManifestTests(unittest.TestCase):
         for symbol, expected in SUBDEC_FACE.items():
             self.assertEqual(set(self.apis[symbol].call_sites), expected, symbol)
 
-    def test_redirects_exactly_16_sites(self):
+    def test_redirects_exactly_14_sites(self):
         sites = {site for api in self.domain.apis for site in api.call_sites}
         self.assertEqual(sites, EXPECTED_SITES)
-        self.assertEqual(len(sites), 16)
+        self.assertEqual(len(sites), 14)
 
     def test_no_site_is_already_claimed_in_this_dylib(self):
         """A site may be redirected once; the dylib carries these units together."""

@@ -525,3 +525,49 @@ def test_oversized_raw_header_is_rejected_without_wrong_password(probe_bundle, t
     out = tmp_path / "out"
     st, _, _, err = _run_probe(probe_bundle, bad, out, password=COMPLEX_PASSWORD)
     assert st == NPA_7Z_ERR_UNSUPPORTED, err
+
+
+def test_symlink_root_destination_is_rejected(probe_bundle, tmp_path):
+    tool = _require_7z()
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "payload.txt").write_bytes(b"must not escape root symlink")
+    archive = tmp_path / "pkg.7z"
+    _make_7z(tool, archive, src, ["-m0=Copy"])
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    parent = tmp_path / "parent"
+    parent.mkdir()
+    root_link = parent / "pkg"
+    root_link.symlink_to(outside)
+
+    st, _, _, err = _run_probe(probe_bundle, archive, root_link)
+    assert st == NPA_7Z_ERR_PATH_TRAVERSAL, err
+    assert list(outside.iterdir()) == []
+
+
+def test_wrong_password_mhe_off_preserves_existing_file(probe_bundle, tmp_path):
+    tool = _require_7z()
+    src = tmp_path / "src"
+    src.mkdir()
+    real_payload = b"real-payload-content\n" * 100
+    (src / "secret.txt").write_bytes(real_payload)
+    archive = tmp_path / "enc_copy.7z"
+    _make_7z(tool, archive, src, ["-m0=Copy", "-mhe=off", f"-p{COMPLEX_PASSWORD}"])
+
+    out = tmp_path / "out"
+    out.mkdir()
+    target = out / "secret.txt"
+    target.write_bytes(b"original-keep")
+
+    st_bad, _, _, err_bad = _run_probe(probe_bundle, archive, out, password="wrong-password")
+    assert st_bad == NPA_7Z_ERR_WRONG_PASSWORD, err_bad
+    assert target.read_bytes() == b"original-keep"
+    assert [p.name for p in out.iterdir()] == ["secret.txt"]
+
+    st_ok, _, progress, err_ok = _run_probe(probe_bundle, archive, out, password=COMPLEX_PASSWORD)
+    assert st_ok == NPA_7Z_OK, err_ok
+    assert progress == pytest.approx(1.0)
+    assert target.read_bytes() == real_payload
+    assert [p.name for p in out.iterdir()] == ["secret.txt"]

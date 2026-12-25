@@ -24,16 +24,17 @@ STATE_OLD = 3
 
 _UNIT_HEADER_SIZE = 8
 _SLOT_SIZE = 8
-_LR_OFFSET = 64
-_CONTINUATION_OFFSET = 72
-_FBASE_OFFSET = 80
-_CANDIDATE_OFFSET = 88
-_INFO_OFFSET = 96
+_X8_LR_OFFSET = 64
+_Q0_OFFSET = 80
+_CONTINUATION_OFFSET = 208
+_FBASE_OFFSET = 216
+_CANDIDATE_OFFSET = 224
+_INFO_OFFSET = 240
 # Offset of the dladdr result check inside a resolve block; see _resolve_block.
 _RESOLVE_DLADDR_CHECK = 0x24
 # A resolve block's basename scan walks to the NUL in four instructions.
 _BASENAME_SCAN_SIZE = 0x10
-_MIN_FRAME_SIZE = 128
+_MIN_FRAME_SIZE = 272
 _BRANCH_LIMIT = 1 << 27
 _ADR_LIMIT = 1 << 20
 _ADRP_LIMIT = 1 << 31
@@ -285,13 +286,13 @@ def _veneer_blocks(
             dispatch,
             (
                 f"{dispatch}:",
-                *_state_lines("x8", data_page, data.state_lo),
-                "  ldar w16, [x8]",
-                f"  cmp w16, #{STATE_UNINITIALIZED}",
+                *_state_lines("x16", data_page, data.state_lo),
+                "  ldar w17, [x16]",
+                f"  cmp w17, #{STATE_UNINITIALIZED}",
                 _branch("b.eq", addresses, enter),
-                f"  cmp w16, #{STATE_INITIALIZING}",
+                f"  cmp w17, #{STATE_INITIALIZING}",
                 _branch("b.eq", addresses, enter),
-                f"  cmp w16, #{STATE_NEW}",
+                f"  cmp w17, #{STATE_NEW}",
                 _branch("b.eq", addresses, new),
                 _direct_branch("b", old_target),
             ),
@@ -305,7 +306,11 @@ def _veneer_blocks(
                 "  stp x2, x3, [sp, #16]",
                 "  stp x4, x5, [sp, #32]",
                 "  stp x6, x7, [sp, #48]",
-                f"  str x30, [sp, #{_LR_OFFSET}]",
+                f"  stp x8, x30, [sp, #{_X8_LR_OFFSET}]",
+                f"  stp q0, q1, [sp, #{_Q0_OFFSET}]",
+                f"  stp q2, q3, [sp, #{_Q0_OFFSET + 32}]",
+                f"  stp q4, q5, [sp, #{_Q0_OFFSET + 64}]",
+                f"  stp q6, q7, [sp, #{_Q0_OFFSET + 96}]",
                 *_address_lines("x9", dispatch_address),
                 f"  str x9, [sp, #{_CONTINUATION_OFFSET}]",
                 _branch("b", addresses, f"bootstrap_{data.unit.id}"),
@@ -340,12 +345,12 @@ def _bootstrap_block(
         name,
         (
             f"{name}:",
-            *_state_lines("x8", data_page, data.state_lo),
-            "  ldaxr w16, [x8]",
-            f"  cmp w16, #{STATE_UNINITIALIZED}",
+            *_state_lines("x16", data_page, data.state_lo),
+            "  ldaxr w17, [x16]",
+            f"  cmp w17, #{STATE_UNINITIALIZED}",
             _branch("b.ne", addresses, f"wait_initializing_{data.unit.id}"),
             "  mov w17, #1",
-            "  stxr w9, w17, [x8]",
+            "  stxr w9, w17, [x16]",
             _branch_register(
                 "cbnz", "w9", addresses, f"wait_initializing_{data.unit.id}"
             ),
@@ -373,9 +378,9 @@ def _wait_blocks(
             initializing,
             (
                 f"{initializing}:",
-                *_state_lines("x8", data_page, state_lo),
-                "  ldar w16, [x8]",
-                f"  cmp w16, #{STATE_INITIALIZING}",
+                *_state_lines("x16", data_page, state_lo),
+                "  ldar w17, [x16]",
+                f"  cmp w17, #{STATE_INITIALIZING}",
                 _branch("b.eq", addresses, pause),
                 _branch("b", addresses, after),
             ),
@@ -575,9 +580,9 @@ def _terminal_blocks(
             new,
             (
                 f"{new}:",
-                f"  mov w16, #{STATE_NEW}",
-                *_state_lines("x8", data_page, state_lo),
-                "  stlr w16, [x8]  // stlr w16, [x_state]",
+                f"  mov w17, #{STATE_NEW}",
+                *_state_lines("x16", data_page, state_lo),
+                "  stlr w17, [x16]  // stlr w17, [x_state]",
                 _branch("b", addresses, "finish"),
             ),
         ),
@@ -585,9 +590,9 @@ def _terminal_blocks(
             old,
             (
                 f"{old}:",
-                f"  mov w16, #{STATE_OLD}",
-                *_state_lines("x8", data_page, state_lo),
-                "  stlr w16, [x8]  // stlr w16, [x_state]",
+                f"  mov w17, #{STATE_OLD}",
+                *_state_lines("x16", data_page, state_lo),
+                "  stlr w17, [x16]  // stlr w17, [x_state]",
                 _branch("b", addresses, "finish"),
             ),
         ),
@@ -604,7 +609,11 @@ def _finish_block(addresses: dict[str, int], frame_size: int) -> _Block:
             "  ldp x2, x3, [sp, #16]",
             "  ldp x4, x5, [sp, #32]",
             "  ldp x6, x7, [sp, #48]",
-            f"  ldr x30, [sp, #{_LR_OFFSET}]",
+            f"  ldp x8, x30, [sp, #{_X8_LR_OFFSET}]",
+            f"  ldp q0, q1, [sp, #{_Q0_OFFSET}]",
+            f"  ldp q2, q3, [sp, #{_Q0_OFFSET + 32}]",
+            f"  ldp q4, q5, [sp, #{_Q0_OFFSET + 64}]",
+            f"  ldp q6, q7, [sp, #{_Q0_OFFSET + 96}]",
             f"  add sp, sp, #{frame_size}",
             "  br x9",
         ),

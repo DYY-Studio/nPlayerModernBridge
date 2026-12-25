@@ -67,7 +67,7 @@ class MachOTests(unittest.TestCase):
 
     def test_phase_a_freezes_the_payload_segments(self):
         report = self.phase_a_report
-        self.assertEqual(report["reserved_text"], 71184)
+        self.assertEqual(report["reserved_text"], 73200)
         self.assertEqual(
             [name for name, _ in report["dylib_ordinals"][-2:]],
             [

@@ -80,7 +80,7 @@ static int probe_padding(int mode)
     } else if (mode == 10) {
         modern_packet.data = source;
         modern_packet.size = sizeof(source);
-        if (legacy_packet_from(packet, &modern_packet) < 0)
+        if (legacy_packet_from(packet, &modern_packet, 0) < 0)
             abort();
         copy = npa_ld_ptr(packet, NPA_LEGACY_PACKET_DATA);
         if (npa_ld_u32(packet, NPA_LEGACY_PACKET_SIZE_FIELD) != sizeof(source))
@@ -819,8 +819,522 @@ out:
     return result;
 }
 
+static struct npa_legacy_avdict *make_legacy_dict(const char *const *kv, int count)
+{
+    struct npa_legacy_avdict *d = malloc(16);
+
+    if (!d)
+        abort();
+    d->count = count;
+    d->elems = calloc((size_t)count, sizeof(*d->elems));
+    if (!d->elems)
+        abort();
+    for (int i = 0; i < count; i++) {
+        d->elems[i].key = strdup(kv[i * 2]);
+        d->elems[i].value = strdup(kv[i * 2 + 1]);
+        if (!d->elems[i].key || !d->elems[i].value)
+            abort();
+    }
+    return d;
+}
+
+static int probe_demux_dict_rotate_buf_sws(void)
+{
+    static const unsigned char srt[] =
+        "1\n00:00:00,000 --> 00:00:01,000\nhello\n\n";
+    static const char *const fail_kv[] = {"npa_fail_opt", "keep"};
+    static const char *const open_kv[] = {
+        "probesize", "32768",
+        "npa_unknown_opt", "xyz",
+    };
+    static const char *const stream_kv[] = {"npa_stream_opt", "abc"};
+    struct mem_avio_state srt_mem = {srt, sizeof(srt) - 1, 0, 0, 0, &srt_mem, 0};
+    unsigned char *avio_buf;
+    AVIOContext *pb;
+    const AVInputFormat *fmt = NULL, *bad_fmt;
+    AVFormatContext *ctx = NULL;
+    AVDictionary *opts = NULL;
+    AVDictionary *stream_opts[1] = {NULL};
+    const AVDictionaryEntry *entry;
+    AVFormatContext *modern = NULL;
+    npa_shadow *format = NULL;
+    int ret, result = 0;
+
+    /* 1. 16-byte legacy AVDictionary conversion on open_input (fail + success)
+     *    and per-stream dictionary array on find_stream_info. */
+    avio_buf = av_malloc(4096);
+    if (!avio_buf)
+        abort();
+    pb = npa_demux_avio_alloc_context(avio_buf, 4096, 0, &srt_mem,
+                                      mem_read_zero_eof, NULL, mem_seek_check_opaque);
+    if (!pb)
+        abort();
+    if (npa_demux_av_probe_input_buffer(pb, &fmt, "test.srt", NULL, 0, 0) < 0 || !fmt)
+        abort();
+    bad_fmt = npa_demux_av_find_input_format("matroska");
+    if (!bad_fmt)
+        abort();
+
+    ctx = npa_demux_avformat_alloc_context();
+    npa_st_ptr(ctx, NPA_LEGACY_FMT_PB, pb);
+    opts = (AVDictionary *)make_legacy_dict(fail_kv, 1);
+    ret = npa_demux_avformat_open_input(&ctx, "test.srt", bad_fmt, &opts);
+    entry = av_dict_get(opts, "npa_fail_opt", NULL, 0);
+    if (ret >= 0 || ctx != NULL || !opts || !entry || strcmp(entry->value, "keep") != 0) {
+        fprintf(stderr, "demux-audit: failed open_input lost unconsumed dict (ret=%d opts=%p)\n",
+                ret, (void *)opts);
+        result = 1;
+    }
+    av_dict_free(&opts);
+
+    if (npa_demux_avio_seek(pb, 0, SEEK_SET) != 0)
+        abort();
+    ctx = npa_demux_avformat_alloc_context();
+    npa_st_ptr(ctx, NPA_LEGACY_FMT_PB, pb);
+    opts = (AVDictionary *)make_legacy_dict(open_kv, 2);
+    ret = npa_demux_avformat_open_input(&ctx, "test.srt", fmt, &opts);
+    entry = av_dict_get(opts, "npa_unknown_opt", NULL, 0);
+    if (ret < 0 || !ctx || !opts ||
+        av_dict_get(opts, "probesize", NULL, 0) != NULL ||
+        !entry || strcmp(entry->value, "xyz") != 0 ||
+        shadow_lookup(ctx)->modern->probesize != 32768) {
+        fprintf(stderr, "demux-audit: open_input dict consumption/writeback failed (ret=%d)\n", ret);
+        result = 1;
+    }
+    av_dict_free(&opts);
+
+    if (ctx && shadow_lookup(ctx)->modern->nb_streams == 1) {
+        stream_opts[0] = (AVDictionary *)make_legacy_dict(stream_kv, 1);
+        ret = npa_demux_avformat_find_stream_info(ctx, stream_opts);
+        entry = av_dict_get(stream_opts[0], "npa_stream_opt", NULL, 0);
+        if (ret < 0 || !stream_opts[0] || !entry || strcmp(entry->value, "abc") != 0) {
+            fprintf(stderr, "demux-audit: find_stream_info stream dict array failed (ret=%d)\n", ret);
+            result = 1;
+        }
+        av_dict_free(&stream_opts[0]);
+    } else {
+        fprintf(stderr, "demux-audit: expected 1 SRT stream after open_input\n");
+        result = 1;
+    }
+    if (ctx)
+        npa_demux_avformat_close_input(&ctx);
+    av_freep(&pb->buffer);
+    av_freep(&pb);
+
+    /* 2. DISPLAYMATRIX -> "rotate" metadata (before mirroring ms->metadata),
+     *    codecpar padding/preroll sync, attached_pic READONLY, and empty
+     *    non-owned packet pointer clearing. */
+    modern = avformat_alloc_context();
+    if (!modern)
+        abort();
+    AVStream *s0 = avformat_new_stream(modern, NULL);
+    AVStream *s1 = avformat_new_stream(modern, NULL);
+    AVStream *s2 = avformat_new_stream(modern, NULL);
+    if (!s0 || !s1 || !s2)
+        abort();
+
+    AVPacketSideData *sd0 = av_packet_side_data_new(
+        &s0->codecpar->coded_side_data, &s0->codecpar->nb_coded_side_data,
+        AV_PKT_DATA_DISPLAYMATRIX, 9 * sizeof(int32_t), 0);
+    AVPacketSideData *sd1 = av_packet_side_data_new(
+        &s1->codecpar->coded_side_data, &s1->codecpar->nb_coded_side_data,
+        AV_PKT_DATA_DISPLAYMATRIX, 9 * sizeof(int32_t), 0);
+    AVPacketSideData *sd2 = av_packet_side_data_new(
+        &s2->codecpar->coded_side_data, &s2->codecpar->nb_coded_side_data,
+        AV_PKT_DATA_DISPLAYMATRIX, 9 * sizeof(int32_t), 0);
+    if (!sd0 || !sd1 || !sd2)
+        abort();
+    /* av_display_rotation_set takes a clockwise angle; -av_display_rotation_get
+     * yields +90 for 90.0 and wraps -90.0 to +270. */
+    av_display_rotation_set((int32_t *)sd0->data, 90.0);
+    av_display_rotation_set((int32_t *)sd1->data, -90.0);
+    av_display_rotation_set((int32_t *)sd2->data, 90.0);
+    if (av_dict_set(&s2->metadata, "rotate", "180", 0) < 0)
+        abort();
+    s0->codecpar->initial_padding = 1024;
+    s0->codecpar->trailing_padding = 512;
+    s0->codecpar->seek_preroll = 2048;
+    if (av_new_packet(&s0->attached_pic, 16) < 0)
+        abort();
+    memset(s0->attached_pic.data, 0x33, 16);
+    if (!av_buffer_is_writable(s0->attached_pic.buf))
+        abort();
+
+    format = shadow_create(modern);
+    if (!format)
+        abort();
+    shadow_rebuild_streams(format);
+
+    AVDictionary *m0 = npa_ld_ptr(format->streams[0], NPA_LEGACY_STREAM_METADATA);
+    AVDictionary *m1 = npa_ld_ptr(format->streams[1], NPA_LEGACY_STREAM_METADATA);
+    AVDictionary *m2 = npa_ld_ptr(format->streams[2], NPA_LEGACY_STREAM_METADATA);
+    const AVDictionaryEntry *r0 = av_dict_get(m0, "rotate", NULL, AV_DICT_MATCH_CASE);
+    const AVDictionaryEntry *r1 = av_dict_get(m1, "rotate", NULL, AV_DICT_MATCH_CASE);
+    const AVDictionaryEntry *r2 = av_dict_get(m2, "rotate", NULL, AV_DICT_MATCH_CASE);
+    if (!r0 || strcmp(r0->value, "90") != 0 ||
+        !r1 || strcmp(r1->value, "270") != 0 ||
+        !r2 || strcmp(r2->value, "180") != 0) {
+        fprintf(stderr, "demux-audit: rotate metadata mismatch (r0=%s r1=%s r2=%s)\n",
+                r0 ? r0->value : "NULL", r1 ? r1->value : "NULL", r2 ? r2->value : "NULL");
+        result = 1;
+    }
+
+    void *lp0 = npa_ld_ptr(format->streams[0], NPA_LEGACY_STREAM_CODECPAR);
+    if (npa_ld_u32(lp0, NPA_LEGACY_CODECPAR_INITIAL_PADDING) != 1024 ||
+        npa_ld_u32(lp0, NPA_LEGACY_CODECPAR_TRAILING_PADDING) != 512 ||
+        npa_ld_u32(lp0, NPA_LEGACY_CODECPAR_SEEK_PREROLL) != 2048) {
+        fprintf(stderr, "demux-audit: codecpar padding/preroll mismatch\n");
+        result = 1;
+    }
+
+    struct npa_legacy_avbuffer_ref *pic_ref = npa_ld_ptr(
+        (char *)format->streams[0] + NPA_LEGACY_STREAM_ATTACHED_PIC, NPA_LEGACY_PACKET_BUF);
+    if (!pic_ref || !pic_ref->buffer || pic_ref->buffer->flags != AV_BUFFER_FLAG_READONLY) {
+        fprintf(stderr, "demux-audit: attached_pic buffer missing AV_BUFFER_FLAG_READONLY\n");
+        result = 1;
+    }
+
+    unsigned char stack_bytes[4] = {1, 2, 3, 4};
+    AVPacket empty_nonowned = {0};
+    unsigned char lpkt[NPA_LEGACY_PACKET_SIZE] = {0};
+    empty_nonowned.data = stack_bytes;
+    empty_nonowned.size = 0;
+    if (legacy_packet_from(lpkt, &empty_nonowned, 0) < 0)
+        abort();
+    struct npa_legacy_avbuffer_ref *eref = npa_ld_ptr(lpkt, NPA_LEGACY_PACKET_BUF);
+    if (!eref || !eref->buffer || eref->buffer->data != NULL ||
+        npa_ld_ptr(lpkt, NPA_LEGACY_PACKET_DATA) != NULL) {
+        fprintf(stderr, "demux-audit: empty non-owned packet retained stack pointer\n");
+        result = 1;
+    }
+    legacy_packet_release(lpkt);
+
+    avformat_free_context(format->modern);
+    shadow_destroy(format);
+
+    /* 3. npa_sws_scale NULL context guard. */
+    if (npa_sws_scale(NULL, NULL, NULL, 0, 0, NULL, NULL) != AVERROR(EINVAL)) {
+        fprintf(stderr, "demux-audit: npa_sws_scale(NULL) did not return EINVAL\n");
+        result = 1;
+    }
+    return result;
+}
+
+static int probe_subdec_pgs_ctx_sync_16ch(void)
+{
+    int result = 0;
+
+    /* 1. [F1] Real host PGS flow: got == 0 does NOT call avsubtitle_free before
+     *    reusing the exact same stack AVSubtitle address. */
+    {
+        const AVCodec *pgs = npa_subdec_avcodec_find_decoder(0x17006);
+        AVCodecContext *ctx = npa_subdec_avcodec_alloc_context3(pgs);
+        unsigned char presentation[] = {
+            0x16, 0, 11, 0x07, 0x80, 0x04, 0x38, 0, 0, 0, 0, 0, 0, 0,
+            0x80, 0, 0
+        };
+        unsigned char packet[NPA_LEGACY_PACKET_SIZE] = {0};
+        struct npa_legacy_subtitle sub;
+        int got = -1, ret;
+
+        if (!pgs || !ctx || npa_subdec_avcodec_open2(ctx, pgs, NULL) < 0)
+            abort();
+        NPA_ST(packet, NPA_LEGACY_PKT_DATA, void *, presentation);
+        NPA_ST(packet, NPA_LEGACY_PKT_SIZE, int, 14);
+        for (int i = 0; i < 2; i++) {
+            got = -1;
+            memset(&sub, 0xa5, sizeof(sub));
+            ret = npa_subdec_avcodec_decode_subtitle2(
+                ctx, (AVSubtitle *)&sub, &got, (AVPacket *)packet);
+            if (ret != 14 || got != 0 || npa_sub_find((AVSubtitle *)&sub) != NULL ||
+                sub.num_rects != 0 || sub.rects != NULL) {
+                fprintf(stderr, "pgs-host: PCS packet %d failed (ret=%d got=%d)\n",
+                        i, ret, got);
+                result = 1;
+            }
+        }
+        NPA_ST(packet, NPA_LEGACY_PKT_SIZE, int, 17);
+        got = -1;
+        ret = npa_subdec_avcodec_decode_subtitle2(
+            ctx, (AVSubtitle *)&sub, &got, (AVPacket *)packet);
+        if (ret != 17 || got != 1 || !npa_sub_find((AVSubtitle *)&sub)) {
+            fprintf(stderr, "pgs-host: display packet failed (ret=%d got=%d)\n", ret, got);
+            result = 1;
+        }
+        npa_subdec_avsubtitle_free((AVSubtitle *)&sub);
+        if (npa_sub_find((AVSubtitle *)&sub) != NULL) {
+            fprintf(stderr, "pgs-host: display subtitle remained registered after free\n");
+            result = 1;
+        }
+        npa_subdec_avcodec_free_context(&ctx);
+    }
+
+    /* 2. [F4] 12 context fields across npa_ctx_in/from_context/to_context,
+     *    legacy extradata reclamation, and AV1 +4 published_extradata safety. */
+    {
+        AVCodecContext *src_v = npa_codec_avcodec_alloc_context3(NULL);
+        AVCodecContext *dst_v = npa_codec_avcodec_alloc_context3(NULL);
+        AVCodecContext *src_a = npa_codec_avcodec_alloc_context3(NULL);
+        AVCodecContext *dst_a = npa_codec_avcodec_alloc_context3(NULL);
+        AVCodecContext *av1_ctx = npa_codec_avcodec_alloc_context3(NULL);
+        AVCodecParameters *par = npa_codec_avcodec_parameters_alloc();
+        unsigned char *legacy_extra = av_mallocz(32 + AV_INPUT_BUFFER_PADDING_SIZE);
+        unsigned char av1_extra[20] = {0x81, 0x00, 0x0c, 0x00};
+
+        if (!src_v || !dst_v || !src_a || !dst_a || !av1_ctx || !par || !legacy_extra)
+            abort();
+        memset(legacy_extra, 0xab, 32);
+        memset(av1_extra + 4, 0xcd, 16);
+
+        NPA_ST(src_v, NPA_LEGACY_CTX_CODEC_TYPE, int, AVMEDIA_TYPE_VIDEO);
+        NPA_ST(src_v, NPA_LEGACY_CTX_CODEC_ID, unsigned, 27 /* H264 */);
+        NPA_ST(src_v, NPA_LEGACY_CTX_BITS_PER_CODED_SAMPLE, int, 24);
+        NPA_ST(src_v, NPA_LEGACY_CTX_BITS_PER_RAW_SAMPLE, int, 10);
+        NPA_ST(src_v, NPA_LEGACY_CTX_PROFILE, int, 100);
+        NPA_ST(src_v, NPA_LEGACY_CTX_LEVEL, int, 51);
+        NPA_ST(src_v, NPA_LEGACY_CTX_HAS_B_FRAMES, int, 3);
+        NPA_ST(src_v, NPA_LEGACY_CTX_FIELD_ORDER, int, AV_FIELD_TT);
+        NPA_ST(src_v, NPA_LEGACY_CTX_COLOR_RANGE, int, AVCOL_RANGE_JPEG);
+        NPA_ST(src_v, NPA_LEGACY_CTX_CHROMA_SAMPLE_LOCATION, int, AVCHROMA_LOC_TOPLEFT);
+        NPA_ST(src_v, NPA_LEGACY_CTX_EXTRADATA, void *, legacy_extra);
+        NPA_ST(src_v, NPA_LEGACY_CTX_EXTRADATA_SIZE, int, 32);
+
+        if (npa_codec_avcodec_parameters_from_context(par, src_v) < 0 ||
+            npa_codec_avcodec_parameters_to_context(dst_v, par) < 0)
+            abort();
+        if (NPA_LD(src_v, NPA_LEGACY_CTX_EXTRADATA, void *) != legacy_extra ||
+            npa_ctx_find(src_v)->modern->has_b_frames != 3 ||
+            NPA_LD(dst_v, NPA_LEGACY_CTX_BITS_PER_CODED_SAMPLE, int) != 24 ||
+            NPA_LD(dst_v, NPA_LEGACY_CTX_BITS_PER_RAW_SAMPLE, int) != 10 ||
+            NPA_LD(dst_v, NPA_LEGACY_CTX_PROFILE, int) != 100 ||
+            NPA_LD(dst_v, NPA_LEGACY_CTX_LEVEL, int) != 51 ||
+            NPA_LD(dst_v, NPA_LEGACY_CTX_HAS_B_FRAMES, int) != 3 ||
+            NPA_LD(dst_v, NPA_LEGACY_CTX_FIELD_ORDER, int) != AV_FIELD_TT ||
+            NPA_LD(dst_v, NPA_LEGACY_CTX_COLOR_RANGE, int) != AVCOL_RANGE_JPEG ||
+            NPA_LD(dst_v, NPA_LEGACY_CTX_CHROMA_SAMPLE_LOCATION, int) != AVCHROMA_LOC_TOPLEFT ||
+            NPA_LD(dst_v, NPA_LEGACY_CTX_EXTRADATA_SIZE, int) != 32 ||
+            ((unsigned char *)NPA_LD(dst_v, NPA_LEGACY_CTX_EXTRADATA, void *))[0] != 0xab) {
+            fprintf(stderr, "ctx-sync: video 12-field round-trip or legacy extra check failed\n");
+            result = 1;
+        }
+        /* Reclaims legacy_extra because shadow->extradata != published_extradata. */
+        npa_codec_avcodec_free_context(&src_v);
+        npa_codec_avcodec_free_context(&dst_v);
+
+        NPA_ST(src_a, NPA_LEGACY_CTX_CODEC_TYPE, int, AVMEDIA_TYPE_AUDIO);
+        NPA_ST(src_a, NPA_LEGACY_CTX_CODEC_ID, unsigned, 0x15002 /* AAC */);
+        NPA_ST(src_a, NPA_LEGACY_CTX_PROFILE, int, 1);
+        NPA_ST(src_a, NPA_LEGACY_CTX_FRAME_SIZE, int, 1024);
+        NPA_ST(src_a, NPA_LEGACY_CTX_INITIAL_PADDING, int, 2112);
+        NPA_ST(src_a, NPA_LEGACY_CTX_TRAILING_PADDING, int, 512);
+        NPA_ST(src_a, NPA_LEGACY_CTX_SEEK_PREROLL, int, 312);
+        if (npa_codec_avcodec_parameters_from_context(par, src_a) < 0 ||
+            npa_codec_avcodec_parameters_to_context(dst_a, par) < 0)
+            abort();
+        if (NPA_LD(dst_a, NPA_LEGACY_CTX_PROFILE, int) != 1 ||
+            NPA_LD(dst_a, NPA_LEGACY_CTX_FRAME_SIZE, int) != 1024 ||
+            NPA_LD(dst_a, NPA_LEGACY_CTX_INITIAL_PADDING, int) != 2112 ||
+            NPA_LD(dst_a, NPA_LEGACY_CTX_TRAILING_PADDING, int) != 512 ||
+            NPA_LD(dst_a, NPA_LEGACY_CTX_SEEK_PREROLL, int) != 312) {
+            fprintf(stderr, "ctx-sync: audio padding/frame_size/profile round-trip failed\n");
+            result = 1;
+        }
+        npa_codec_avcodec_free_context(&src_a);
+        npa_codec_avcodec_free_context(&dst_a);
+
+        NPA_ST(par, NPA_LEGACY_PARAMS_CODEC_TYPE, int, AVMEDIA_TYPE_VIDEO);
+        NPA_ST(par, NPA_LEGACY_PARAMS_CODEC_ID, unsigned,
+               (unsigned)npa_codec_id_to_legacy(AV_CODEC_ID_AV1));
+        NPA_ST(par, NPA_LEGACY_PARAMS_EXTRADATA, void *, av1_extra);
+        NPA_ST(par, NPA_LEGACY_PARAMS_EXTRADATA_SIZE, int, sizeof(av1_extra));
+        if (npa_codec_avcodec_parameters_to_context(av1_ctx, par) < 0)
+            abort();
+        npa_ctx_shadow *av1_entry = npa_ctx_find(av1_ctx);
+        if (av1_entry->published_extradata != av1_entry->modern->extradata + 4 ||
+            NPA_LD(av1_ctx, NPA_LEGACY_CTX_EXTRADATA, void *) !=
+                av1_entry->modern->extradata + 4 ||
+            NPA_LD(av1_ctx, NPA_LEGACY_CTX_EXTRADATA_SIZE, int) != 16) {
+            fprintf(stderr, "ctx-sync: AV1 published_extradata mismatch\n");
+            result = 1;
+        }
+        /* Must NOT av_free(modern->extradata + 4). */
+        npa_codec_avcodec_free_context(&av1_ctx);
+        npa_codec_avcodec_parameters_free(&par);
+    }
+
+    /* 3. [F5] open2 16-byte legacy AVDictionary + [F2] receive_frame shadow sync. */
+    {
+        static const char *const open_kv[] = {
+            "threads", "1",
+            "npa_unknown_codec_opt", "v",
+        };
+        const AVCodec *pcm = npa_codec_avcodec_find_decoder(0x10000 /* PCM_S16LE */);
+        AVCodecContext *ctx = npa_codec_avcodec_alloc_context3(pcm);
+        AVDictionary *opts = (AVDictionary *)make_legacy_dict(open_kv, 2);
+        const AVDictionaryEntry *de;
+        unsigned char pcm_bytes[8] = {0};
+        unsigned char lpkt[NPA_LEGACY_PACKET_SIZE] = {0};
+        struct npa_legacy_frame lframe = {0};
+        npa_ctx_shadow *entry;
+
+        if (!pcm || !ctx)
+            abort();
+        NPA_ST(ctx, NPA_LEGACY_CTX_CHANNELS, int, 2);
+        NPA_ST(ctx, NPA_LEGACY_CTX_SAMPLE_RATE, int, 44100);
+        if (npa_codec_avcodec_open2(ctx, pcm, &opts) < 0)
+            abort();
+        de = av_dict_get(opts, "npa_unknown_codec_opt", NULL, 0);
+        if (!opts || av_dict_get(opts, "threads", NULL, 0) != NULL ||
+            !de || strcmp(de->value, "v") != 0) {
+            fprintf(stderr, "ctx-sync: open2 dict translation failed\n");
+            result = 1;
+        }
+        av_dict_free(&opts);
+
+        entry = npa_ctx_find(ctx);
+        /* Simulate decoder updating stream properties before emitting a frame. */
+        entry->modern->sample_rate = 48000;
+        entry->modern->sample_fmt = AV_SAMPLE_FMT_FLTP;
+        entry->modern->frame_size = 1024;
+        entry->modern->width = 3840;
+        entry->modern->height = 2160;
+        entry->modern->pix_fmt = AV_PIX_FMT_YUV420P10LE;
+        entry->modern->has_b_frames = 2;
+        entry->modern->color_range = AVCOL_RANGE_JPEG;
+        entry->modern->color_primaries = AVCOL_PRI_BT2020;
+        entry->modern->color_trc = AVCOL_TRC_SMPTE2084;
+        entry->modern->colorspace = AVCOL_SPC_BT2020_NCL;
+        entry->modern->chroma_sample_location = AVCHROMA_LOC_TOPLEFT;
+        entry->modern->field_order = AV_FIELD_PROGRESSIVE;
+        entry->modern->bits_per_raw_sample = 10;
+        entry->modern->profile = 2;
+        entry->modern->level = 50;
+        NPA_ST(lpkt, NPA_LEGACY_PKT_DATA, void *, pcm_bytes);
+        NPA_ST(lpkt, NPA_LEGACY_PKT_SIZE, int, sizeof(pcm_bytes));
+        lframe.extended_data = lframe.data;
+        if (npa_codec_avcodec_send_packet(ctx, lpkt) < 0 ||
+            npa_codec_avcodec_receive_frame(ctx, &lframe) < 0)
+            abort();
+        if (NPA_LD(ctx, NPA_LEGACY_CTX_SAMPLE_RATE, int) != 48000 ||
+            NPA_LD(ctx, NPA_LEGACY_CTX_SAMPLE_FMT, int) != AV_SAMPLE_FMT_FLTP ||
+            NPA_LD(ctx, NPA_LEGACY_CTX_FRAME_SIZE, int) != 1024 ||
+            NPA_LD(ctx, NPA_LEGACY_CTX_CHANNELS, int) != 2 ||
+            NPA_LD(ctx, NPA_LEGACY_CTX_WIDTH, int) != 3840 ||
+            NPA_LD(ctx, NPA_LEGACY_CTX_HEIGHT, int) != 2160 ||
+            NPA_LD(ctx, NPA_LEGACY_CTX_PIX_FMT, int) !=
+                npa_pix_fmt_to_legacy(AV_PIX_FMT_YUV420P10LE) ||
+            NPA_LD(ctx, NPA_LEGACY_CTX_HAS_B_FRAMES, int) != 2 ||
+            NPA_LD(ctx, NPA_LEGACY_CTX_COLOR_RANGE, int) != AVCOL_RANGE_JPEG ||
+            NPA_LD(ctx, NPA_LEGACY_CTX_COLOR_PRIMARIES, int) != AVCOL_PRI_BT2020 ||
+            NPA_LD(ctx, NPA_LEGACY_CTX_COLOR_TRC, int) != AVCOL_TRC_SMPTE2084 ||
+            NPA_LD(ctx, NPA_LEGACY_CTX_COLORSPACE, int) != AVCOL_SPC_BT2020_NCL ||
+            NPA_LD(ctx, NPA_LEGACY_CTX_CHROMA_SAMPLE_LOCATION, int) != AVCHROMA_LOC_TOPLEFT ||
+            NPA_LD(ctx, NPA_LEGACY_CTX_FIELD_ORDER, int) != AV_FIELD_PROGRESSIVE ||
+            NPA_LD(ctx, NPA_LEGACY_CTX_BITS_PER_RAW_SAMPLE, int) != 10 ||
+            NPA_LD(ctx, NPA_LEGACY_CTX_PROFILE, int) != 2 ||
+            NPA_LD(ctx, NPA_LEGACY_CTX_LEVEL, int) != 50) {
+            fprintf(stderr, "ctx-sync: receive_frame did not sync decoded props to shadow\n");
+            result = 1;
+        }
+        if (!lframe.buf[0] ||
+            ((struct npa_legacy_avbuffer_ref *)lframe.buf[0])->buffer->flags !=
+                AV_BUFFER_FLAG_READONLY) {
+            fprintf(stderr, "ctx-sync: decoded frame missing AV_BUFFER_FLAG_READONLY\n");
+            result = 1;
+        }
+        npa_frame_wipe(&lframe);
+        npa_codec_avcodec_free_context(&ctx);
+    }
+
+    /* 4. [F8] + [F9] 16-channel planar and packed audio frames. */
+    {
+        AVFrame *planar = av_frame_alloc();
+        AVFrame *planar2 = av_frame_alloc();
+        AVFrame *packed = av_frame_alloc();
+        struct npa_legacy_frame lf = {0};
+        struct npa_legacy_avbuffer *buf;
+
+        if (!planar || !planar2 || !packed)
+            abort();
+        planar->format = AV_SAMPLE_FMT_FLTP;
+        planar->nb_samples = 64;
+        planar->ch_layout.order = AV_CHANNEL_ORDER_UNSPEC;
+        planar->ch_layout.nb_channels = 16;
+        if (av_frame_get_buffer(planar, 0) < 0 || !planar->extended_buf ||
+            planar->nb_extended_buf != 8)
+            abort();
+
+        lf.extended_data = lf.data;
+        npa_frame_materialise(&lf, planar, 0);
+        buf = ((struct npa_legacy_avbuffer_ref *)lf.buf[0])->buffer;
+        if (lf.nb_extended_buf != 8 || !lf.extended_buf || lf.extended_data == lf.data ||
+            buf->flags != AV_BUFFER_FLAG_READONLY || atomic_load(&buf->refcount) != 16) {
+            fprintf(stderr, "16ch: planar materialise invariant failed\n");
+            result = 1;
+        }
+        for (int i = 0; i < 16; i++) {
+            if (lf.extended_data[i] != planar->extended_data[i]) {
+                fprintf(stderr, "16ch: planar extended_data[%d] mismatch\n", i);
+                result = 1;
+                break;
+            }
+        }
+        /* Simulate host 4.4.5 av_frame_unref releasing buf[0..7] then extended_buf[0..7]. */
+        for (int i = 0; i < 8; i++)
+            legacy_ref_release((struct npa_legacy_avbuffer_ref **)&lf.buf[i]);
+        for (int i = 0; i < 7; i++)
+            legacy_ref_release((struct npa_legacy_avbuffer_ref **)&lf.extended_buf[i]);
+        if (atomic_load(&buf->refcount) != 1) {
+            fprintf(stderr, "16ch: unexpected refcount before final release\n");
+            result = 1;
+        }
+        legacy_ref_release((struct npa_legacy_avbuffer_ref **)&lf.extended_buf[7]);
+        av_freep(&lf.extended_buf);
+        lf.nb_extended_buf = 0;
+        av_freep(&lf.extended_data);
+        lf.extended_data = lf.data;
+
+        /* Verify npa_frame_wipe handles an un-unreffed 16ch planar frame cleanly. */
+        planar2->format = AV_SAMPLE_FMT_FLTP;
+        planar2->nb_samples = 64;
+        planar2->ch_layout.order = AV_CHANNEL_ORDER_UNSPEC;
+        planar2->ch_layout.nb_channels = 16;
+        if (av_frame_get_buffer(planar2, 0) < 0)
+            abort();
+        npa_frame_materialise(&lf, planar2, 0);
+        npa_frame_wipe(&lf);
+        if (lf.extended_buf != NULL || lf.nb_extended_buf != 0 || lf.extended_data != lf.data ||
+            lf.buf[0] != NULL) {
+            fprintf(stderr, "16ch: npa_frame_wipe left extended state behind\n");
+            result = 1;
+        }
+
+        packed->format = AV_SAMPLE_FMT_S16;
+        packed->nb_samples = 64;
+        packed->ch_layout.order = AV_CHANNEL_ORDER_UNSPEC;
+        packed->ch_layout.nb_channels = 16;
+        if (av_frame_get_buffer(packed, 0) < 0)
+            abort();
+        npa_frame_materialise(&lf, packed, 0);
+        buf = ((struct npa_legacy_avbuffer_ref *)lf.buf[0])->buffer;
+        if (lf.nb_extended_buf != 0 || lf.extended_buf != NULL || lf.extended_data != lf.data ||
+            buf->flags != AV_BUFFER_FLAG_READONLY || atomic_load(&buf->refcount) != 1 ||
+            lf.channels != 16) {
+            fprintf(stderr, "16ch: packed materialise invariant failed\n");
+            result = 1;
+        }
+        npa_frame_wipe(&lf);
+    }
+
+    return result;
+}
+
 NPA_EXPORT int npa_probe_extradata(int mode)
 {
+    if (mode == 21)
+        return probe_subdec_pgs_ctx_sync_16ch();
+    if (mode == 20)
+        return probe_demux_dict_rotate_buf_sws();
     if (mode == 17)
         return probe_time_index();
     if (mode == 18)

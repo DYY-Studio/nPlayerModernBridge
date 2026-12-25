@@ -6,6 +6,7 @@
 #include <limits.h>
 #include <pthread.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -418,10 +419,14 @@ static npa_7z_status_t npa_7z_ensure_root_dir(const char *dest_dir, bool *root_c
         }
     }
     struct stat st;
-    if (stat(buf, &st) != 0) {
+    if (lstat(buf, &st) != 0) {
         int err = errno;
         free(buf);
-        return npa_7z_set_result(res, NPA_7Z_ERR_IO, err, "stat destination failed: %s", strerror(err));
+        return npa_7z_set_result(res, NPA_7Z_ERR_IO, err, "lstat destination failed: %s", strerror(err));
+    }
+    if (S_ISLNK(st.st_mode)) {
+        free(buf);
+        return npa_7z_set_result(res, NPA_7Z_ERR_PATH_TRAVERSAL, 0, "symlink destination directory rejected");
     }
     if (!S_ISDIR(st.st_mode)) {
         free(buf);
@@ -1862,21 +1867,88 @@ typedef struct npa_7z_folder_sink {
     size_t span_idx;
     UInt64 folder_pos;
     int fd;
-    char *open_path;
+    char *final_path;
+    char *tmp_path;
     UInt32 file_crc;
     bool folder_used_aes;
 } npa_7z_folder_sink_t;
+
+static _Atomic uint64_t g_npa_7z_tmp_seq = 0;
 
 static void npa_7z_folder_sink_abort_open(npa_7z_folder_sink_t *fs) {
     if (fs->fd >= 0) {
         (void)close(fs->fd);
         fs->fd = -1;
     }
-    if (fs->open_path != NULL) {
-        (void)unlink(fs->open_path);
-        free(fs->open_path);
-        fs->open_path = NULL;
+    if (fs->tmp_path != NULL) {
+        (void)unlink(fs->tmp_path);
+        free(fs->tmp_path);
+        fs->tmp_path = NULL;
     }
+    if (fs->final_path != NULL) {
+        free(fs->final_path);
+        fs->final_path = NULL;
+    }
+}
+
+static npa_7z_status_t npa_7z_open_temp_file(
+    const char *final_path,
+    int *out_fd,
+    char **out_tmp_path,
+    npa_7z_result_t *res) {
+    *out_fd = -1;
+    *out_tmp_path = NULL;
+
+    struct stat st;
+    if (lstat(final_path, &st) == 0) {
+        if (S_ISLNK(st.st_mode)) {
+            return npa_7z_set_result(res, NPA_7Z_ERR_PATH_TRAVERSAL, 0, "refused to overwrite symlink");
+        }
+        if (S_ISDIR(st.st_mode)) {
+            return npa_7z_set_result(res, NPA_7Z_ERR_IO, EISDIR, "output path is a directory");
+        }
+    } else if (errno != ENOENT) {
+        int err = errno;
+        return npa_7z_set_result(res, NPA_7Z_ERR_IO, err, "lstat output file failed: %s", strerror(err));
+    }
+
+    const char *slash = strrchr(final_path, '/');
+    size_t dir_len = (slash != NULL) ? (size_t)(slash - final_path + 1) : 0u;
+    size_t cap = dir_len + 64u;
+    char *tmp = (char *)malloc(cap);
+    if (tmp == NULL) {
+        return npa_7z_set_result(res, NPA_7Z_ERR_IO, ENOMEM, "out of memory allocating temp path");
+    }
+    if (dir_len > 0) {
+        memcpy(tmp, final_path, dir_len);
+    }
+
+    unsigned long pid = (unsigned long)getpid();
+    for (int attempt = 0; attempt < 32; attempt++) {
+        unsigned long long seq = (unsigned long long)atomic_fetch_add_explicit(
+            &g_npa_7z_tmp_seq, 1, memory_order_relaxed);
+        int n = snprintf(tmp + dir_len, cap - dir_len, ".npa7z_tmp_%lu_%llu", pid, seq);
+        if (n < 0 || (size_t)n >= cap - dir_len) {
+            free(tmp);
+            return npa_7z_set_result(res, NPA_7Z_ERR_IO, ENAMETOOLONG, "temp file path overflow");
+        }
+        int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0644);
+        if (fd >= 0) {
+            *out_fd = fd;
+            *out_tmp_path = tmp;
+            return NPA_7Z_OK;
+        }
+        if (errno != EEXIST) {
+            int err = errno;
+            free(tmp);
+            if (err == ELOOP) {
+                return npa_7z_set_result(res, NPA_7Z_ERR_PATH_TRAVERSAL, 0, "refused to follow symlink on temp open");
+            }
+            return npa_7z_set_result(res, NPA_7Z_ERR_IO, err, "open temp file failed: %s", strerror(err));
+        }
+    }
+    free(tmp);
+    return npa_7z_set_result(res, NPA_7Z_ERR_IO, EEXIST, "failed to allocate unique temp file");
 }
 
 static npa_7z_status_t npa_7z_write_all(int fd, const Byte *buf, size_t len, int *out_errno) {
@@ -1929,19 +2001,14 @@ static npa_7z_status_t npa_7z_folder_sink_write(void *vctx, const Byte *data, si
                 return npa_7z_set_result(ctx->result, NPA_7Z_CANCELED, 0, "canceled by on_entry");
             }
             npa_7z_status_t st = npa_7z_ensure_rel_dirs(
-                ctx->dest_dir, &ctx->root_created, sp->rel_norm, false, &fs->open_path, ctx->result);
+                ctx->dest_dir, &ctx->root_created, sp->rel_norm, false, &fs->final_path, ctx->result);
             if (st != NPA_7Z_OK) return st;
-            int fd = open(fs->open_path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644);
-            if (fd < 0) {
-                int err = errno;
-                free(fs->open_path);
-                fs->open_path = NULL;
-                if (err == ELOOP) {
-                    return npa_7z_set_result(ctx->result, NPA_7Z_ERR_PATH_TRAVERSAL, 0, "refused to follow symlink on open");
-                }
-                return npa_7z_set_result(ctx->result, NPA_7Z_ERR_IO, err, "open output file failed: %s", strerror(err));
+            st = npa_7z_open_temp_file(fs->final_path, &fs->fd, &fs->tmp_path, ctx->result);
+            if (st != NPA_7Z_OK) {
+                free(fs->final_path);
+                fs->final_path = NULL;
+                return st;
             }
-            fs->fd = fd;
             fs->file_crc = CRC_INIT_VAL;
         }
 
@@ -1968,21 +2035,24 @@ static npa_7z_status_t npa_7z_folder_sink_write(void *vctx, const Byte *data, si
             int close_err = errno;
             fs->fd = -1;
             if (close_res != 0) {
-                (void)unlink(fs->open_path);
-                free(fs->open_path);
-                fs->open_path = NULL;
+                npa_7z_folder_sink_abort_open(fs);
                 return npa_7z_set_result(ctx->result, NPA_7Z_ERR_IO, close_err, "close output file failed: %s", strerror(close_err));
             }
             if (sp->has_crc && CRC_GET_DIGEST(fs->file_crc) != sp->expected_crc) {
-                (void)unlink(fs->open_path);
-                free(fs->open_path);
-                fs->open_path = NULL;
+                npa_7z_folder_sink_abort_open(fs);
                 npa_7z_status_t crc_st = (fs->folder_used_aes && ctx->has_password)
                     ? NPA_7Z_ERR_WRONG_PASSWORD : NPA_7Z_ERR_CORRUPT;
                 return npa_7z_set_result(ctx->result, crc_st, 0, "CRC32 mismatch on extracted entry");
             }
-            free(fs->open_path);
-            fs->open_path = NULL;
+            if (rename(fs->tmp_path, fs->final_path) != 0) {
+                int ren_err = errno;
+                npa_7z_folder_sink_abort_open(fs);
+                return npa_7z_set_result(ctx->result, NPA_7Z_ERR_IO, ren_err, "rename output file failed: %s", strerror(ren_err));
+            }
+            free(fs->tmp_path);
+            fs->tmp_path = NULL;
+            free(fs->final_path);
+            fs->final_path = NULL;
             fs->span_idx++;
         }
     }

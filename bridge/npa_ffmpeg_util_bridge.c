@@ -24,6 +24,7 @@
 #include <stdint.h>
 
 #include <libavutil/channel_layout.h>
+#include <libavutil/error.h>
 #include <libavutil/samplefmt.h>
 #include <libswresample/swresample.h>
 #include <libswscale/swscale.h>
@@ -158,6 +159,8 @@ NPA_EXPORT int npa_sws_scale(
     const int dstStride[]
 )
 {
+    if (!context)
+        return AVERROR(EINVAL);
     return sws_scale(context, srcSlice, srcStride, srcSliceY, srcSliceH, dst, dstStride);
 }
 

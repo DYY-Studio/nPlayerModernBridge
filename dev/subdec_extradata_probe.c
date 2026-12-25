@@ -80,7 +80,7 @@ static int probe_padding(int mode)
     } else if (mode == 10) {
         modern_packet.data = source;
         modern_packet.size = sizeof(source);
-        if (legacy_packet_from(packet, &modern_packet) < 0)
+        if (legacy_packet_from(packet, &modern_packet, 0) < 0)
             abort();
         copy = npa_ld_ptr(packet, NPA_LEGACY_PACKET_DATA);
         if (npa_ld_u32(packet, NPA_LEGACY_PACKET_SIZE_FIELD) != sizeof(source))
@@ -819,8 +819,211 @@ out:
     return result;
 }
 
+static struct npa_legacy_avdict *make_legacy_dict(const char *const *kv, int count)
+{
+    struct npa_legacy_avdict *d = malloc(16);
+
+    if (!d)
+        abort();
+    d->count = count;
+    d->elems = calloc((size_t)count, sizeof(*d->elems));
+    if (!d->elems)
+        abort();
+    for (int i = 0; i < count; i++) {
+        d->elems[i].key = strdup(kv[i * 2]);
+        d->elems[i].value = strdup(kv[i * 2 + 1]);
+        if (!d->elems[i].key || !d->elems[i].value)
+            abort();
+    }
+    return d;
+}
+
+static int probe_demux_dict_rotate_buf_sws(void)
+{
+    static const unsigned char srt[] =
+        "1\n00:00:00,000 --> 00:00:01,000\nhello\n\n";
+    static const char *const fail_kv[] = {"npa_fail_opt", "keep"};
+    static const char *const open_kv[] = {
+        "probesize", "32768",
+        "npa_unknown_opt", "xyz",
+    };
+    static const char *const stream_kv[] = {"npa_stream_opt", "abc"};
+    struct mem_avio_state srt_mem = {srt, sizeof(srt) - 1, 0, 0, 0, &srt_mem, 0};
+    unsigned char *avio_buf;
+    AVIOContext *pb;
+    const AVInputFormat *fmt = NULL, *bad_fmt;
+    AVFormatContext *ctx = NULL;
+    AVDictionary *opts = NULL;
+    AVDictionary *stream_opts[1] = {NULL};
+    const AVDictionaryEntry *entry;
+    AVFormatContext *modern = NULL;
+    npa_shadow *format = NULL;
+    int ret, result = 0;
+
+    /* 1. 16-byte legacy AVDictionary conversion on open_input (fail + success)
+     *    and per-stream dictionary array on find_stream_info. */
+    avio_buf = av_malloc(4096);
+    if (!avio_buf)
+        abort();
+    pb = npa_demux_avio_alloc_context(avio_buf, 4096, 0, &srt_mem,
+                                      mem_read_zero_eof, NULL, mem_seek_check_opaque);
+    if (!pb)
+        abort();
+    if (npa_demux_av_probe_input_buffer(pb, &fmt, "test.srt", NULL, 0, 0) < 0 || !fmt)
+        abort();
+    bad_fmt = npa_demux_av_find_input_format("matroska");
+    if (!bad_fmt)
+        abort();
+
+    ctx = npa_demux_avformat_alloc_context();
+    npa_st_ptr(ctx, NPA_LEGACY_FMT_PB, pb);
+    opts = (AVDictionary *)make_legacy_dict(fail_kv, 1);
+    ret = npa_demux_avformat_open_input(&ctx, "test.srt", bad_fmt, &opts);
+    entry = av_dict_get(opts, "npa_fail_opt", NULL, 0);
+    if (ret >= 0 || ctx != NULL || !opts || !entry || strcmp(entry->value, "keep") != 0) {
+        fprintf(stderr, "demux-audit: failed open_input lost unconsumed dict (ret=%d opts=%p)\n",
+                ret, (void *)opts);
+        result = 1;
+    }
+    av_dict_free(&opts);
+
+    if (npa_demux_avio_seek(pb, 0, SEEK_SET) != 0)
+        abort();
+    ctx = npa_demux_avformat_alloc_context();
+    npa_st_ptr(ctx, NPA_LEGACY_FMT_PB, pb);
+    opts = (AVDictionary *)make_legacy_dict(open_kv, 2);
+    ret = npa_demux_avformat_open_input(&ctx, "test.srt", fmt, &opts);
+    entry = av_dict_get(opts, "npa_unknown_opt", NULL, 0);
+    if (ret < 0 || !ctx || !opts ||
+        av_dict_get(opts, "probesize", NULL, 0) != NULL ||
+        !entry || strcmp(entry->value, "xyz") != 0 ||
+        shadow_lookup(ctx)->modern->probesize != 32768) {
+        fprintf(stderr, "demux-audit: open_input dict consumption/writeback failed (ret=%d)\n", ret);
+        result = 1;
+    }
+    av_dict_free(&opts);
+
+    if (ctx && shadow_lookup(ctx)->modern->nb_streams == 1) {
+        stream_opts[0] = (AVDictionary *)make_legacy_dict(stream_kv, 1);
+        ret = npa_demux_avformat_find_stream_info(ctx, stream_opts);
+        entry = av_dict_get(stream_opts[0], "npa_stream_opt", NULL, 0);
+        if (ret < 0 || !stream_opts[0] || !entry || strcmp(entry->value, "abc") != 0) {
+            fprintf(stderr, "demux-audit: find_stream_info stream dict array failed (ret=%d)\n", ret);
+            result = 1;
+        }
+        av_dict_free(&stream_opts[0]);
+    } else {
+        fprintf(stderr, "demux-audit: expected 1 SRT stream after open_input\n");
+        result = 1;
+    }
+    if (ctx)
+        npa_demux_avformat_close_input(&ctx);
+    av_freep(&pb->buffer);
+    av_freep(&pb);
+
+    /* 2. DISPLAYMATRIX -> "rotate" metadata (before mirroring ms->metadata),
+     *    codecpar padding/preroll sync, attached_pic READONLY, and empty
+     *    non-owned packet pointer clearing. */
+    modern = avformat_alloc_context();
+    if (!modern)
+        abort();
+    AVStream *s0 = avformat_new_stream(modern, NULL);
+    AVStream *s1 = avformat_new_stream(modern, NULL);
+    AVStream *s2 = avformat_new_stream(modern, NULL);
+    if (!s0 || !s1 || !s2)
+        abort();
+
+    AVPacketSideData *sd0 = av_packet_side_data_new(
+        &s0->codecpar->coded_side_data, &s0->codecpar->nb_coded_side_data,
+        AV_PKT_DATA_DISPLAYMATRIX, 9 * sizeof(int32_t), 0);
+    AVPacketSideData *sd1 = av_packet_side_data_new(
+        &s1->codecpar->coded_side_data, &s1->codecpar->nb_coded_side_data,
+        AV_PKT_DATA_DISPLAYMATRIX, 9 * sizeof(int32_t), 0);
+    AVPacketSideData *sd2 = av_packet_side_data_new(
+        &s2->codecpar->coded_side_data, &s2->codecpar->nb_coded_side_data,
+        AV_PKT_DATA_DISPLAYMATRIX, 9 * sizeof(int32_t), 0);
+    if (!sd0 || !sd1 || !sd2)
+        abort();
+    /* av_display_rotation_set takes a clockwise angle; -av_display_rotation_get
+     * yields +90 for 90.0 and wraps -90.0 to +270. */
+    av_display_rotation_set((int32_t *)sd0->data, 90.0);
+    av_display_rotation_set((int32_t *)sd1->data, -90.0);
+    av_display_rotation_set((int32_t *)sd2->data, 90.0);
+    if (av_dict_set(&s2->metadata, "rotate", "180", 0) < 0)
+        abort();
+    s0->codecpar->initial_padding = 1024;
+    s0->codecpar->trailing_padding = 512;
+    s0->codecpar->seek_preroll = 2048;
+    if (av_new_packet(&s0->attached_pic, 16) < 0)
+        abort();
+    memset(s0->attached_pic.data, 0x33, 16);
+    if (!av_buffer_is_writable(s0->attached_pic.buf))
+        abort();
+
+    format = shadow_create(modern);
+    if (!format)
+        abort();
+    shadow_rebuild_streams(format);
+
+    AVDictionary *m0 = npa_ld_ptr(format->streams[0], NPA_LEGACY_STREAM_METADATA);
+    AVDictionary *m1 = npa_ld_ptr(format->streams[1], NPA_LEGACY_STREAM_METADATA);
+    AVDictionary *m2 = npa_ld_ptr(format->streams[2], NPA_LEGACY_STREAM_METADATA);
+    const AVDictionaryEntry *r0 = av_dict_get(m0, "rotate", NULL, AV_DICT_MATCH_CASE);
+    const AVDictionaryEntry *r1 = av_dict_get(m1, "rotate", NULL, AV_DICT_MATCH_CASE);
+    const AVDictionaryEntry *r2 = av_dict_get(m2, "rotate", NULL, AV_DICT_MATCH_CASE);
+    if (!r0 || strcmp(r0->value, "90") != 0 ||
+        !r1 || strcmp(r1->value, "270") != 0 ||
+        !r2 || strcmp(r2->value, "180") != 0) {
+        fprintf(stderr, "demux-audit: rotate metadata mismatch (r0=%s r1=%s r2=%s)\n",
+                r0 ? r0->value : "NULL", r1 ? r1->value : "NULL", r2 ? r2->value : "NULL");
+        result = 1;
+    }
+
+    void *lp0 = npa_ld_ptr(format->streams[0], NPA_LEGACY_STREAM_CODECPAR);
+    if (npa_ld_u32(lp0, NPA_LEGACY_CODECPAR_INITIAL_PADDING) != 1024 ||
+        npa_ld_u32(lp0, NPA_LEGACY_CODECPAR_TRAILING_PADDING) != 512 ||
+        npa_ld_u32(lp0, NPA_LEGACY_CODECPAR_SEEK_PREROLL) != 2048) {
+        fprintf(stderr, "demux-audit: codecpar padding/preroll mismatch\n");
+        result = 1;
+    }
+
+    struct npa_legacy_avbuffer_ref *pic_ref = npa_ld_ptr(
+        (char *)format->streams[0] + NPA_LEGACY_STREAM_ATTACHED_PIC, NPA_LEGACY_PACKET_BUF);
+    if (!pic_ref || !pic_ref->buffer || pic_ref->buffer->flags != AV_BUFFER_FLAG_READONLY) {
+        fprintf(stderr, "demux-audit: attached_pic buffer missing AV_BUFFER_FLAG_READONLY\n");
+        result = 1;
+    }
+
+    unsigned char stack_bytes[4] = {1, 2, 3, 4};
+    AVPacket empty_nonowned = {0};
+    unsigned char lpkt[NPA_LEGACY_PACKET_SIZE] = {0};
+    empty_nonowned.data = stack_bytes;
+    empty_nonowned.size = 0;
+    if (legacy_packet_from(lpkt, &empty_nonowned, 0) < 0)
+        abort();
+    struct npa_legacy_avbuffer_ref *eref = npa_ld_ptr(lpkt, NPA_LEGACY_PACKET_BUF);
+    if (!eref || !eref->buffer || eref->buffer->data != NULL ||
+        npa_ld_ptr(lpkt, NPA_LEGACY_PACKET_DATA) != NULL) {
+        fprintf(stderr, "demux-audit: empty non-owned packet retained stack pointer\n");
+        result = 1;
+    }
+    legacy_packet_release(lpkt);
+
+    avformat_free_context(format->modern);
+    shadow_destroy(format);
+
+    /* 3. npa_sws_scale NULL context guard. */
+    if (npa_sws_scale(NULL, NULL, NULL, 0, 0, NULL, NULL) != AVERROR(EINVAL)) {
+        fprintf(stderr, "demux-audit: npa_sws_scale(NULL) did not return EINVAL\n");
+        result = 1;
+    }
+    return result;
+}
+
 NPA_EXPORT int npa_probe_extradata(int mode)
 {
+    if (mode == 20)
+        return probe_demux_dict_rotate_buf_sws();
     if (mode == 17)
         return probe_time_index();
     if (mode == 18)

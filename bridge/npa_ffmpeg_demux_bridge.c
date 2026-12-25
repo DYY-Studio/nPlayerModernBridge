@@ -26,10 +26,13 @@
 
 #include <errno.h>
 #include <limits.h>
+#include <math.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 #include <libavutil/buffer.h>
+#include <libavutil/display.h>
 #include <libavutil/mem.h>
 
 #define NPA_EXPORT __attribute__((visibility("default")))
@@ -180,16 +183,52 @@ static void legacy_packet_release(void *pkt)
 }
 
 /*
+ * FFmpeg 4.4.5 AVDictionary shell (16 bytes; modern 9.0.3 appends int
+ * duplicate_keys at +0x10). Read only count and elems before freeing so a
+ * legacy dictionary passed from the app never triggers a 4-byte over-read.
+ */
+struct npa_legacy_avdict {
+    int count;
+    AVDictionaryEntry *elems;
+};
+
+NPA_ABI_ASSERT(offsetof(struct npa_legacy_avdict, elems) == 0x08, "legacy AVDictionary.elems moved");
+NPA_ABI_ASSERT(sizeof(struct npa_legacy_avdict) == 0x10, "legacy AVDictionary size moved");
+
+static AVDictionary *npa_legacy_dict_take(void *legacy_ptr)
+{
+    struct npa_legacy_avdict *d = (struct npa_legacy_avdict *)legacy_ptr;
+    AVDictionary *modern = NULL;
+    int i;
+
+    if (!d)
+        return NULL;
+    if (d->count < 0 || (d->count > 0 && !d->elems))
+        abort();
+    for (i = 0; i < d->count; i++) {
+        AVDictionaryEntry *e = &d->elems[i];
+        if (e->key && av_dict_set(&modern, e->key, e->value, AV_DICT_MULTIKEY) < 0)
+            abort();
+        free(e->key);
+        free(e->value);
+    }
+    free(d->elems);
+    free(d);
+    return modern;
+}
+
+/*
  * Fill the app's 0x58 AVPacket from a modern packet, wrapping the payload in a
  * hand-built legacy AVBufferRef so the app's 4.4 av_packet_unref frees it.
  * The modern buffer is retained (zero copy); a buf-less source is copied.
  */
-static int legacy_packet_from(void *dst, const AVPacket *src)
+static int legacy_packet_from(void *dst, const AVPacket *src, int force_readonly)
 {
     struct npa_legacy_avbuffer *buf = calloc(1, sizeof(*buf));
     struct npa_legacy_avbuffer_ref *ref = calloc(1, sizeof(*ref));
     uint8_t *data = src->data;
     void *opaque = NULL;
+    int readonly = 0;
 
     if (!buf || !ref) {
         free(buf);
@@ -197,6 +236,8 @@ static int legacy_packet_from(void *dst, const AVPacket *src)
         return -1;
     }
     if (src->buf) {
+        /* Inspect writability before av_buffer_ref() bumps the refcount. */
+        readonly = force_readonly || !av_buffer_is_writable(src->buf);
         opaque = av_buffer_ref(src->buf);
         if (!opaque) {
             free(buf);
@@ -211,6 +252,8 @@ static int legacy_packet_from(void *dst, const AVPacket *src)
             return -1;
         }
         memcpy(data, src->data, (size_t)src->size);
+    } else if (src->size <= 0) {
+        data = NULL;
     }
 
     buf->data = data;
@@ -218,6 +261,7 @@ static int legacy_packet_from(void *dst, const AVPacket *src)
     atomic_init(&buf->refcount, 1);
     buf->free = packet_buffer_free;
     buf->opaque = opaque;
+    buf->flags = readonly ? AV_BUFFER_FLAG_READONLY : 0;
     ref->buffer = buf;
     ref->data = data;
     ref->size = src->size;
@@ -569,11 +613,8 @@ static void shadow_rebuild_streams(npa_shadow *s)
         ls = calloc(1, NPA_LEGACY_STREAM_SIZE);
         lp = calloc(1, NPA_LEGACY_CODECPAR_SIZE);
 
-        if (!ls || !lp) {
-            free(ls);
-            free(lp);
-            continue;
-        }
+        if (!ls || !lp)
+            abort();
         new_streams[i] = ls;
 
         npa_st_u32(ls, NPA_LEGACY_STREAM_INDEX, (uint32_t)ms->index);
@@ -586,11 +627,32 @@ static void shadow_rebuild_streams(npa_shadow *s)
         npa_st_u32(ls, NPA_LEGACY_STREAM_DISPOSITION, (uint32_t)ms->disposition);
         npa_st_u32(ls, NPA_LEGACY_STREAM_DISCARD, (uint32_t)ms->discard);
         store_rational(ls, NPA_LEGACY_STREAM_SAMPLE_ASPECT_RATIO, ms->sample_aspect_ratio);
+        /* Restore the legacy "rotate" metadata tag removed with FF_API_OLD_ROTATE_API
+         * before mirroring ms->metadata into the shadow (av_dict_set may allocate it). */
+        if (mp && !av_dict_get(ms->metadata, "rotate", NULL, AV_DICT_MATCH_CASE)) {
+            const AVPacketSideData *sd = av_packet_side_data_get(
+                mp->coded_side_data, mp->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX);
+            if (sd && sd->data && (size_t)sd->size >= 9 * sizeof(int32_t)) {
+                double rotate = -av_display_rotation_get((const int32_t *)sd->data);
+                if (!isnan(rotate)) {
+                    if (rotate < 0.0)
+                        rotate += 360.0;
+                    if (fabs(rotate) >= 1e-6 && fabs(rotate - 360.0) >= 1e-6) {
+                        char rotate_buf[64];
+                        snprintf(rotate_buf, sizeof(rotate_buf), "%g", rotate);
+                        if (av_dict_set(&ms->metadata, "rotate", rotate_buf, 0) < 0)
+                            abort();
+                    }
+                }
+            }
+        }
         npa_st_ptr(ls, NPA_LEGACY_STREAM_METADATA, ms->metadata);
         store_rational(ls, NPA_LEGACY_STREAM_AVG_FRAME_RATE, ms->avg_frame_rate);
         npa_st_ptr(ls, NPA_LEGACY_STREAM_CODECPAR, lp);
-        if (ms->attached_pic.size > 0)
-            legacy_packet_from((char *)ls + NPA_LEGACY_STREAM_ATTACHED_PIC, &ms->attached_pic);
+        if (ms->attached_pic.size > 0 &&
+            legacy_packet_from((char *)ls + NPA_LEGACY_STREAM_ATTACHED_PIC,
+                               &ms->attached_pic, 1) < 0)
+            abort();
 
         if (!mp)
             continue;
@@ -666,6 +728,9 @@ static void shadow_rebuild_streams(npa_shadow *s)
         npa_st_u32(lp, NPA_LEGACY_CODECPAR_SAMPLE_RATE, (uint32_t)mp->sample_rate);
         npa_st_u32(lp, NPA_LEGACY_CODECPAR_BLOCK_ALIGN, (uint32_t)mp->block_align);
         npa_st_u32(lp, NPA_LEGACY_CODECPAR_FRAME_SIZE, (uint32_t)mp->frame_size);
+        npa_st_u32(lp, NPA_LEGACY_CODECPAR_INITIAL_PADDING, (uint32_t)mp->initial_padding);
+        npa_st_u32(lp, NPA_LEGACY_CODECPAR_TRAILING_PADDING, (uint32_t)mp->trailing_padding);
+        npa_st_u32(lp, NPA_LEGACY_CODECPAR_SEEK_PREROLL, (uint32_t)mp->seek_preroll);
     }
 
     pthread_mutex_lock(&g_lock);
@@ -701,17 +766,15 @@ static void shadow_rebuild_chapters(npa_shadow *s)
         return;
     s->chapters = calloc(n, sizeof(void *));
     if (!s->chapters)
-        return;
+        abort();
     s->nb_chapters = n;
 
     for (i = 0; i < n; i++) {
         AVChapter *src = s->modern->chapters ? s->modern->chapters[i] : NULL;
         void *dst = calloc(1, NPA_LEGACY_CHAPTER_SIZE);
 
-        if (!src || !dst) {
-            free(dst);
-            continue;
-        }
+        if (!src || !dst)
+            abort();
         s->chapters[i] = dst;
         npa_st_u32(dst, NPA_LEGACY_CHAPTER_ID, (uint32_t)src->id);
         npa_st_u32(dst, NPA_LEGACY_CHAPTER_TIME_BASE, (uint32_t)src->time_base.num);
@@ -817,6 +880,7 @@ NPA_EXPORT int npa_demux_avformat_open_input(
 )
 {
     npa_shadow *s = ps ? shadow_lookup(*ps) : NULL;
+    AVDictionary *modern_opts = NULL;
     int ret;
 
     if (!s) {
@@ -831,8 +895,16 @@ NPA_EXPORT int npa_demux_avformat_open_input(
         }
     }
 
+    if (options && *options) {
+        modern_opts = npa_legacy_dict_take(*options);
+        *options = NULL;
+    }
     shadow_to_modern(s);
-    ret = avformat_open_input(&s->modern, url, fmt, options);
+    ret = avformat_open_input(&s->modern, url, fmt, options ? &modern_opts : NULL);
+    /* Write back the modern dictionary on both success and failure so the app's
+     * av_dict_free() releases it cleanly without touching a 16-byte shell. */
+    if (options)
+        *options = modern_opts;
     if (ret < 0) {
         if (ps)
             *ps = NULL;
@@ -850,12 +922,31 @@ NPA_EXPORT int npa_demux_avformat_open_input(
 NPA_EXPORT int npa_demux_avformat_find_stream_info(AVFormatContext *ctx, AVDictionary **options)
 {
     npa_shadow *s = shadow_lookup((void *)ctx);
+    AVDictionary **modern_arr = NULL;
+    unsigned orig_nb = 0, i;
     int ret;
 
     if (!s || !s->modern)
         return AVERROR(EINVAL);
     shadow_to_modern(s);
-    ret = avformat_find_stream_info(s->modern, options);
+    if (options) {
+        orig_nb = s->modern->nb_streams;
+        if (orig_nb > 0) {
+            modern_arr = calloc(orig_nb, sizeof(*modern_arr));
+            if (!modern_arr)
+                abort();
+            for (i = 0; i < orig_nb; i++) {
+                modern_arr[i] = npa_legacy_dict_take(options[i]);
+                options[i] = NULL;
+            }
+        }
+    }
+    ret = avformat_find_stream_info(s->modern, modern_arr);
+    if (modern_arr) {
+        for (i = 0; i < orig_nb; i++)
+            options[i] = modern_arr[i];
+        free(modern_arr);
+    }
     if (ret >= 0) {
         shadow_rebuild_streams(s);
         shadow_rebuild_chapters(s);
@@ -1113,7 +1204,7 @@ NPA_EXPORT int npa_demux_av_read_frame(AVFormatContext *ctx, AVPacket *pkt)
         return AVERROR(ENOMEM);
     ret = av_read_frame(s->modern, tmp);
     shadow_sync_stream_indices(s, 0);
-    if (ret >= 0 && legacy_packet_from((void *)pkt, tmp) < 0)
+    if (ret >= 0 && legacy_packet_from((void *)pkt, tmp, 0) < 0)
         ret = AVERROR(ENOMEM);
     av_packet_unref(tmp);
     av_packet_free(&tmp);

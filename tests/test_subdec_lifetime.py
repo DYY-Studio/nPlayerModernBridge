@@ -111,8 +111,9 @@ def test_codec_id_bidirectional_mapping(lifetime_probe, mode):
     assert result.returncode == 0, result.stderr
 
 
-@pytest.mark.parametrize("mode", range(17, 20), ids=[
+@pytest.mark.parametrize("mode", range(17, 21), ids=[
     "time-index-and-shrink", "avio-eof-and-srt", "subdec-skip-post-flush",
+    "demux-dict-rotate-buf-sws",
 ])
 def test_time_index_avio_eof_and_skip_sync(lifetime_probe, mode):
     executable, dylib = lifetime_probe

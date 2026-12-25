@@ -31,6 +31,8 @@
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavformat/avio.h>
+#include <libavutil/buffer.h>
+#include <libavutil/dict.h>
 
 #define NPA_ABI_ASSERT(condition, message) _Static_assert(condition, message)
 
@@ -99,6 +101,9 @@
 #define NPA_LEGACY_CODECPAR_SAMPLE_RATE 0x074
 #define NPA_LEGACY_CODECPAR_BLOCK_ALIGN 0x078
 #define NPA_LEGACY_CODECPAR_FRAME_SIZE 0x07c
+#define NPA_LEGACY_CODECPAR_INITIAL_PADDING 0x080
+#define NPA_LEGACY_CODECPAR_TRAILING_PADDING 0x084
+#define NPA_LEGACY_CODECPAR_SEEK_PREROLL 0x088
 
 /* ---- Legacy AVPacket ---- */
 #define NPA_LEGACY_PACKET_SIZE 0x058
@@ -163,9 +168,11 @@ NPA_ABI_ASSERT(sizeof(AVIndexEntry) == 0x18, "AVIndexEntry size moved");
 NPA_ABI_ASSERT(offsetof(AVIndexEntry, pos) == 0x00, "AVIndexEntry.pos moved");
 NPA_ABI_ASSERT(offsetof(AVIndexEntry, timestamp) == 0x08, "AVIndexEntry.timestamp moved");
 NPA_ABI_ASSERT(offsetof(AVIndexEntry, min_distance) == 0x14, "AVIndexEntry.min_distance moved");
-NPA_ABI_ASSERT(NPA_LEGACY_CODECPAR_SIZE > NPA_LEGACY_CODECPAR_FRAME_SIZE, "shadow AVCodecParameters too small");
+NPA_ABI_ASSERT(NPA_LEGACY_CODECPAR_SIZE >= NPA_LEGACY_CODECPAR_SEEK_PREROLL + sizeof(int32_t), "shadow AVCodecParameters too small");
 NPA_ABI_ASSERT(NPA_LEGACY_PACKET_SIZE > NPA_LEGACY_PACKET_CONVERGENCE_DURATION, "shadow AVPacket too small");
 NPA_ABI_ASSERT(NPA_LEGACY_CHAPTER_SIZE > NPA_LEGACY_CHAPTER_METADATA, "shadow AVChapter too small");
+NPA_ABI_ASSERT(sizeof(AVDictionaryEntry) == 0x10, "AVDictionaryEntry size moved");
+NPA_ABI_ASSERT(AV_BUFFER_FLAG_READONLY == 1, "AV_BUFFER_FLAG_READONLY changed");
 
 /* ---- Modern fields the shim reads/writes ---- */
 NPA_ABI_ASSERT(offsetof(AVFormatContext, pb) == 0x20, "modern AVFormatContext.pb moved");
@@ -193,6 +200,9 @@ NPA_ABI_ASSERT(offsetof(AVCodecParameters, height) == 0x4c, "modern AVCodecParam
 NPA_ABI_ASSERT(offsetof(AVCodecParameters, color_range) == 0x64, "modern AVCodecParameters.color_range moved");
 NPA_ABI_ASSERT(offsetof(AVCodecParameters, chroma_location) == 0x74, "modern chroma_location moved");
 NPA_ABI_ASSERT(offsetof(AVCodecParameters, ch_layout) == 0x80, "modern AVCodecParameters.ch_layout moved");
+NPA_ABI_ASSERT(offsetof(AVCodecParameters, initial_padding) == 0xa4, "modern initial_padding moved");
+NPA_ABI_ASSERT(offsetof(AVCodecParameters, trailing_padding) == 0xa8, "modern trailing_padding moved");
+NPA_ABI_ASSERT(offsetof(AVCodecParameters, seek_preroll) == 0xac, "modern seek_preroll moved");
 
 NPA_ABI_ASSERT(sizeof(AVPacket) == 0x68, "modern AVPacket size moved");
 NPA_ABI_ASSERT(offsetof(AVPacket, duration) == 0x40, "modern AVPacket.duration moved");

@@ -2,7 +2,7 @@
 
 When `LibASSBridge.dylib` is selected, the host's Font Cache guards (in
 `libass.extra_sites` across all supported manifests: nPlayer 3.13.0, 3.14.0,
-3.14.1, and nPlayer Plus 3.13.0) become NOPs so each media can load its ASS/SSA
+3.14.1, 3.14.2, and nPlayer Plus 3.13.0) become NOPs so each media can load its ASS/SSA
 font attachments. Other selections retain the original guards. Repeated
 `ass_set_fonts` with unchanged upstream libass appends directory fonts to the
 library's embedded font history, so a later media with the same font family

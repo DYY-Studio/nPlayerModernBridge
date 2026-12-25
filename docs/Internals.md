@@ -14,7 +14,7 @@ replaced per unit; each unit uses one library generation. All bridge dylibs are
 built from this repository and link only system libraries and frameworks
 dynamically.
 
-Counts below come from `manifests/*.json` (all four supported host manifests
+Counts below come from `manifests/*.json` (all five supported host manifests
 carry identical domain/API/site cardinalities):
 
 | `dylib` ID | Basename | Version / ABI | Domains (`APIs / call sites`) | Extra sites | Role |
@@ -58,7 +58,7 @@ the signature blob resides inside `__LINKEDIT`), and excludes the signature
 blob from the hash. Every other byte remains pinned. Parsing errors, encrypted
 inputs, and any other byte change fail explicitly with no fallback.
 
-Four host manifests are currently supported (listed in `HOST_MANIFESTS` in
+Five host manifests are currently supported (listed in `HOST_MANIFESTS` in
 `npabridge/renderer_bindings.py`):
 
 | Manifest | App / bundle | `main_pin_sha256` | `main_sites` (UPnP / WebVTT / archive pwd / RAR cancel) |
@@ -67,6 +67,7 @@ Four host manifests are currently supported (listed in `HOST_MANIFESTS` in
 | `manifests/nplayer-plus-3.13.0.json` | nPlayer Plus 3.13.0 (`com.newin.nplayer`) | `9f3f873f...8d66395f` | `0x100283A8C` / `0x10028DE34` / `0x1002183E0` / `0x100275A44` |
 | `manifests/nplayer-3.14.0.json` | nPlayer 3.14.0 (`com.newin.nplayer.basic`) | `af1daa30...3f9560f8` | `0x100AF1478` / `0x100AFBD68` / `0x100A860BC` / `0x100AE3594` |
 | `manifests/nplayer-3.14.1.json` | nPlayer 3.14.1 (`com.newin.nplayer.basic`) | `367a6964...64a0276f` | `0x100AF24F8` / `0x100AFCF8C` / `0x100A870B4` / `0x100AE4614` |
+| `manifests/nplayer-3.14.2.json` | nPlayer 3.14.2 (`com.newin.nplayer.basic`) | `cffa9e48...814008b7` | `0x100AD3510` / `0x100ADD5C4` / `0x100A6F1A0` / `0x100AC6684` |
 
 Because Plus is a separate compilation with reordered functions, its site
 table is re-derived from the two executables using `dev/tools/map_plus.py`
@@ -100,7 +101,7 @@ manifest's unit offset (see [`dev/README.md`](../dev/README.md)).
 ## App-level sites
 
 The hexadecimal addresses below are for **standard nPlayer 3.13.0**; Plus
-3.13.0, 3.14.0, and 3.14.1 carry their corresponding mapped addresses in their
+3.13.0, 3.14.0, 3.14.1, and 3.14.2 carry their corresponding mapped addresses in their
 respective manifests.
 
 The UPnP/SSDP retiming is declared in `main_sites`, so every selection carries
@@ -120,9 +121,10 @@ Two host archive-extraction bug fixes occupy the third and fourth `main_sites`
 entries:
 
 - **Encrypted archive `_ARCHIVE_PASSWORD_` double percent-encoding** (`0x100A778C8`
-  in `sub_100A777FC`): passes the raw `textField.text` (`X25`) instead of the
-  pre-escaped string (`X26`) to `+[NSURLQueryItem queryItemWithName:value:]`
-  (`MOV X3, X26` → `MOV X3, X25`, `0xAA1A03E3` → `0xAA1903E3`), preventing
+  in `sub_100A777FC`): passes the raw `textField.text` (`X25`, or `X24` on 3.14.2)
+  instead of the pre-escaped string (`X26`, or `X25` on 3.14.2) to
+  `+[NSURLQueryItem queryItemWithName:value:]` (`MOV X3, X26` → `MOV X3, X25`,
+  `0xAA1A03E3` → `0xAA1903E3`; `0xAA1903E3` → `0xAA1803E3` on 3.14.2), preventing
   `NSURLComponents.URL` from percent-encoding `%` a second time for passwords
   containing reserved characters.
 - **RAR extraction cancel false `"No error"` alert** (`0x100AD5C34` in
@@ -272,7 +274,7 @@ sampling.
 
 Both `renderer-highbit` and `renderer-pp-hdr` carry a generated
 `__TEXT,__npa_renderer` section (`npabridge/renderer_bindings.py`) containing
-48-byte records (`pin[32], original, caller`) for **all four supported host
+48-byte records (`pin[32], original, caller`) for **all five supported host
 manifests** listed in `HOST_MANIFESTS`. Build verification checks every record;
 packaging checks the selected host. An unrecognized caller logs an error and
 returns `NULL` (compatible with LiveContainer, where dyld image 0 is the
@@ -314,7 +316,7 @@ menu item, and wraps host extraction with path-traversal guards. It exports
 (`npabridge/archive_bindings.py`) of 104-byte records (`pin[32]` plus 9
 `uint64_t` RVAs: `caller`, `original_invoke`, `url_copy`, `url_destroy`,
 `url_get_query`, `url_remove_query`, `client_open_stream`,
-`buffered_stream_init`, `task_is_canceled`) for **all four supported host
+`buffered_stream_init`, `task_is_canceled`) for **all five supported host
 manifests**. Build verification checks every record; the caller is resolved
 through `dladdr(__builtin_return_address(0), ...)` for LiveContainer
 compatibility.

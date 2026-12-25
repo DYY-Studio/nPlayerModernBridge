@@ -9,10 +9,10 @@
 
 Historical device and PlayCover runtime measurements below were executed on
 **nPlayer 3.13.0** and **nPlayer Plus 3.13.0** against the **FFmpeg 4.4.8 /
-9.0.2** closures in use at the time. The **nPlayer 3.14.0 / 3.14.1** manifests
+9.0.2** closures in use at the time. The **nPlayer 3.14.0 / 3.14.1 / 3.14.2** manifests
 and the **FFmpeg 4.4.9 / 9.0.3** point-release bumps have completed local
 closure compilation, full `preflight`, and end-to-end static/packaging checks
-(28 / 44 checks depending on selection), **not** new device or PlayCover
+(22–59 checks depending on selection), **not** new device or PlayCover
 runtime runs.
 
 ## Host and module verification matrix
@@ -23,8 +23,9 @@ runtime runs.
 | --- | --- | --- | --- |
 | nPlayer 3.13.0 | `com.newin.nplayer.basic` | Passed (`4.4.8`/`9.0.2` historically; `4.4.9`/`9.0.3` bump) | Verified on device (iPhone SE 3rd Gen, iOS 17.7.2, LiveContainer 3.7.2) and PlayCover with `4.4.8`/`9.0.2` |
 | nPlayer Plus 3.13.0 | `com.newin.nplayer` | Passed (21 checks `libass`-only; 28 checks default) | Default artifact behavioural pass on iPhone SE 3rd Gen, iOS 17.7.2, LiveContainer 3.7.2 (no state-word read) |
-| nPlayer 3.14.0 | `com.newin.nplayer.basic` | Passed (local closure build, full `preflight`, 28/44 static & packaging checks) | Not yet runtime-tested |
-| nPlayer 3.14.1 | `com.newin.nplayer.basic` | Passed (local closure build, full `preflight`, 28/44 static & packaging checks) | Not yet runtime-tested |
+| nPlayer 3.14.0 | `com.newin.nplayer.basic` | Passed (local closure build, full `preflight`, 28/59 static & packaging checks) | Not yet runtime-tested |
+| nPlayer 3.14.1 | `com.newin.nplayer.basic` | Passed (local closure build, full `preflight`, 28/59 static & packaging checks) | Not yet runtime-tested |
+| nPlayer 3.14.2 | `com.newin.nplayer.basic` | Passed (local closure build, full `preflight`, 28/59 static & packaging checks) | Not yet runtime-tested |
 
 ### Bridge modules
 
@@ -36,9 +37,9 @@ runtime runs.
 | `ffmpeg-util` | `9.0.3` | Device pass on `9.0.2` (with P010 pixel-format translation fix `05423b2`) | Closure built, `preflight` + packaging passed; runtime not re-run |
 | `ffmpeg-modern` | `9.0.3` | Device pass on `9.0.2` (demux, subdecode, codec incl. AC3 fix) | Closure built, `preflight` + packaging passed; runtime not re-run |
 | `ffmpeg-out` | `4.4.9` | Partial on `4.4.8`: `ffmpeg-mjpeg` `NEW`, `ffmpeg-spdif` `NEW`/fallback under flag drive, `ffmpeg-hls` site/build-only (un-drivable in test env) | Closure built, `preflight` + packaging passed; runtime not re-run |
-| `renderer-highbit` | `1.0` | PlayCover pass (Main10 `x420`, planar 10-bit `x422`/`x444`, 12/16-bit `sv22`/`sv44`) | Host tables checked for all 4 manifests; final panel precision / EDR unvalidated |
-| `renderer-pp-hdr` | `1.0` | PlayCover `CAMetalLayer` + 16/16 `x420` + device HDR vs PP-off visual pass | Host tables checked for all 4 manifests; scaling/debanding shaders covered by local probes |
-| `archive` | `26.06` | Not yet device/PlayCover runtime-tested | `liblzma7z.a` + `LibArchiveBridge.dylib` verified; 4-host `npa-patch` (22/36/59 checks) and macOS/Catalyst probes passed |
+| `renderer-highbit` | `1.0` | PlayCover pass (Main10 `x420`, planar 10-bit `x422`/`x444`, 12/16-bit `sv22`/`sv44`) | Host tables checked for all 5 manifests; final panel precision / EDR unvalidated |
+| `renderer-pp-hdr` | `1.0` | PlayCover `CAMetalLayer` + 16/16 `x420` + device HDR vs PP-off visual pass | Host tables checked for all 5 manifests; scaling/debanding shaders covered by local probes |
+| `archive` | `26.06` | Not yet device/PlayCover runtime-tested | `liblzma7z.a` + `LibArchiveBridge.dylib` verified; 5-host `npa-patch` (22/36/59 checks) and macOS/Catalyst probes passed |
 
 ## Regression anchors (`packaged_main_sha256`, nPlayer 3.13.0)
 
@@ -193,7 +194,7 @@ device or PlayCover (so `dev/acceptance.json` has no `archive` entry yet):
 - **Dependency & bridge verification**: `build/deps/lzma/lib/liblzma7z.a` and
   `build/LibArchiveBridge.dylib` pass `verify` with zero initializers, clean
   host-path hygiene, 3 exact exports, and valid `__npa_archive` tables across
-  all four hosts.
+  all five hosts.
 - **Local runtime probes**: `tests/test_archive_7z.py` (27 tests) exercises
   solid LZMA2/BCJ/ARM64/BCJ2/LZMA/PPMd/BZip2 extraction, `7zAES` data and
   `-mhe=on` encrypted headers, strict `NO_PASSWORD`/`WRONG_PASSWORD`/`CORRUPT`
@@ -203,11 +204,11 @@ device or PlayCover (so `dev/acceptance.json` has no `archive` entry yet):
   Itanium virtual-base `ExtractCallback` wrapper, simulated end-to-end
   `npa_archive_extract_invoke`, double percent-decode of `_ARCHIVE_NAME_`, and
   encoded traversal rejection.
-- **4-host end-to-end `npa-patch` matrix** (clean decrypted IPAs): `archive`
+- **5-host end-to-end `npa-patch` matrix** (clean decrypted IPAs): `archive`
   (22 checks), `libass` + `ffmpeg-full` + `archive` (36 checks), and the
   6-dylib maximum concurrent set (`libass` + `ffmpeg-modern` + `ffmpeg-out` +
   `renderer-highbit` + `renderer-pp-hdr` + `archive`, 59 checks) all passed on
-  `3.13.0`, `Plus 3.13.0`, `3.14.0`, and `3.14.1`.
+  `3.13.0`, `Plus 3.13.0`, `3.14.0`, `3.14.1`, and `3.14.2`.
 
 ### nPlayer Plus 3.13.0
 
@@ -224,11 +225,12 @@ embedded fonts, continuous playback, and seek all passed with no crash. No unit
 state words were read for Plus, so this is behavioural evidence
 (`dev/acceptance.json`, `nplayer-plus`).
 
-### nPlayer 3.14.0 and 3.14.1
+### nPlayer 3.14.0, 3.14.1, and 3.14.2
 
-`manifests/nplayer-3.14.0.json` (pin `af1daa30...3f9560f8`) and
-`manifests/nplayer-3.14.1.json` (pin `367a6964...64a0276f`) add host mappings
+`manifests/nplayer-3.14.0.json` (pin `af1daa30...3f9560f8`),
+`manifests/nplayer-3.14.1.json` (pin `367a6964...64a0276f`), and
+`manifests/nplayer-3.14.2.json` (pin `cffa9e48...814008b7`) add host mappings
 plus `LC_DYLD_CHAINED_FIXUPS` binding compatibility (`npabridge/macho.py`).
-Local closure compilation, full `preflight`, and end-to-end 28/44 static and
-packaging checks passed. Neither build has been runtime-tested on a device or
-PlayCover yet.
+Local closure compilation, full `preflight`, and end-to-end static and
+packaging checks passed. None of these 3.14.x builds has been runtime-tested on
+a device or PlayCover yet.

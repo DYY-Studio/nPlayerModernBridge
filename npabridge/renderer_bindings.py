@@ -20,6 +20,7 @@ HOST_MANIFESTS = (
     'nplayer-plus-3.13.0.json',
     'nplayer-3.14.0.json',
     'nplayer-3.14.1.json',
+    'nplayer-3.14.2.json',
 )
 
 

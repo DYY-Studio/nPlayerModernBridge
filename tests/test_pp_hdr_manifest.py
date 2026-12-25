@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFESTS = [load_manifest(ROOT / 'manifests' / name) for name in HOST_MANIFESTS]
 
 # The six patches are the frozen sites for the standard build; Plus, 3.14.0,
-# and 3.14.1 carry the mapped equivalents.
+# 3.14.1, and 3.14.2 carry the mapped equivalents.
 STANDARD_SITES = {
     0x1009A7098: (0x52800A02, 0x52800E62),
     0x1009A77AC: (0x52800A02, 0x52800E62),
@@ -43,6 +43,14 @@ V3141_SITES = {
     0x100B8F070: (0x39452000, 0x52800020),
     0x1009B5274: (0x1A890100, 0x52800020),
 }
+V3142_SITES = {
+    0x1009A84EC: (0x52800A02, 0x52800E62),
+    0x1009A8BCC: (0x52800A02, 0x52800E62),
+    0x100B00BE4: (0x52860EC2, 0x52864602),
+    0x100B00BE8: (0x72A68642, 0x72AF0682),
+    0x100B66E84: (0x39452000, 0x52800020),
+    0x1009A81F8: (0x1A890100, 0x52800020),
+}
 
 
 def test_hdr_is_a_renderer_dylib():
@@ -60,7 +68,7 @@ def test_hdr_is_a_renderer_dylib():
 
 @pytest.mark.parametrize(
     'manifest,expected',
-    list(zip(MANIFESTS, (STANDARD_SITES, PLUS_SITES, V314_SITES, V3141_SITES), strict=True)),
+    list(zip(MANIFESTS, (STANDARD_SITES, PLUS_SITES, V314_SITES, V3141_SITES, V3142_SITES), strict=True)),
 )
 def test_hdr_patches(manifest, expected):
     sites = {site.site: (site.expected, site.replacement)

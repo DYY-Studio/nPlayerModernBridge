@@ -54,6 +54,16 @@ ARCHIVE_HELPERS: dict[str, dict[str, int]] = {
         "buffered_stream_init": 0x00B29788,
         "task_is_canceled": 0x009D6A2C,
     },
+    # nPlayer 3.14.2
+    "cffa9e4809b51e00e509e3aa8d91f2d1bef7bf8c7ee958c555515b7b814008b7": {
+        "url_copy": 0x009B081C,
+        "url_destroy": 0x009B0E10,
+        "url_get_query": 0x00AC3250,
+        "url_remove_query": 0x00AC3434,
+        "client_open_stream": 0x00A24CF8,
+        "buffered_stream_init": 0x00B06FB0,
+        "task_is_canceled": 0x009C6230,
+    },
 }
 
 _HELPER_ORDER = (

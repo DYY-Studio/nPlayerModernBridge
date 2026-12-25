@@ -1,6 +1,6 @@
 # nPlayer iOS Modern Bridge
 
-**Updated ASS/SSA subtitles, faster font loading, and modern FFmpeg/renderer bridges for nPlayer 3.13.0–3.14.1 and nPlayer Plus 3.13.0.**
+**Updated ASS/SSA subtitles, faster font loading, and modern FFmpeg/renderer bridges for nPlayer 3.13.0–3.14.2 and nPlayer Plus 3.13.0.**
 
 Patch your own nPlayer IPA on macOS, Linux, or Windows, then install it on iOS
 with your usual sideloading tool or
@@ -49,12 +49,12 @@ Metal HDR/scaling/debanding modules are available under
 
 ## Supported app
 
-- **nPlayer 3.13.0 / 3.14.0 / 3.14.1** (`com.newin.nplayer.basic`)
+- **nPlayer 3.13.0 / 3.14.0 / 3.14.1 / 3.14.2** (`com.newin.nplayer.basic`)
 - **nPlayer Plus 3.13.0** (`com.newin.nplayer`)
 
 Other versions and nPlayer Lite are unsupported. Device and PlayCover runtime
 acceptance was recorded on 3.13.0 and Plus 3.13.0 (against the 4.4.8 / 9.0.2
-closures at the time); 3.14.0, 3.14.1, and the FFmpeg 4.4.9 / 9.0.3 bumps have
+closures at the time); 3.14.0, 3.14.1, 3.14.2, and the FFmpeg 4.4.9 / 9.0.3 bumps have
 been verified through closure builds, `preflight`, and end-to-end static and
 packaging checks. See [Verification status](docs/Verification.md) for details.
 

@@ -300,7 +300,7 @@ class ManifestTests(unittest.TestCase):
 
     def test_all_manifests_declare_all_four_main_sites(self):
         manifests = sorted((REPOSITORY_ROOT / "manifests").glob("*.json"))
-        self.assertEqual(len(manifests), 4)
+        self.assertEqual(len(manifests), 5)
         for path in manifests:
             with self.subTest(manifest=path.name):
                 manifest = load_manifest(path)
@@ -309,8 +309,15 @@ class ManifestTests(unittest.TestCase):
                 self.assertEqual(manifest.main_sites[0].replacement, 0x52800640)
                 self.assertEqual(manifest.main_sites[1].expected, 0x52842029)
                 self.assertEqual(manifest.main_sites[1].replacement, 0x52846029)
-                self.assertEqual(manifest.main_sites[2].expected, 0xAA1A03E3)
-                self.assertEqual(manifest.main_sites[2].replacement, 0xAA1903E3)
+                expected_pwd_pair = (
+                    (0xAA1903E3, 0xAA1803E3)
+                    if "3.14.2" in path.name
+                    else (0xAA1A03E3, 0xAA1903E3)
+                )
+                self.assertEqual(
+                    (manifest.main_sites[2].expected, manifest.main_sites[2].replacement),
+                    expected_pwd_pair,
+                )
                 expected_rar_cancel = (
                     0x5280001A if "3.13.0" in path.name else 0x52800015
                 )
